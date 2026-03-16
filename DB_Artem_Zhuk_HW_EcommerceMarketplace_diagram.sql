@@ -156,15 +156,15 @@ COMMENT = 'Current stock quantity per product. One record per product.';
 -- -----------------------------------------------------
 CREATE TABLE IF NOT EXISTS `ecommerce_marketplace`.`orders` (
   `order_id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  `buyer_id` INT UNSIGNED NOT NULL,
+  `user_id` INT UNSIGNED NOT NULL,
   `address_id` INT UNSIGNED NOT NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `total_amount` DECIMAL(10,2) NOT NULL,
   PRIMARY KEY (`order_id`),
-  INDEX `fk_orders_users1_idx` (`buyer_id` ASC) VISIBLE,
+  INDEX `fk_orders_users1_idx` (`user_id` ASC) VISIBLE,
   INDEX `fk_orders_addresses1_idx` (`address_id` ASC) VISIBLE,
   CONSTRAINT `fk_orders_users1`
-    FOREIGN KEY (`buyer_id`)
+    FOREIGN KEY (`user_id`)
     REFERENCES `ecommerce_marketplace`.`users` (`user_id`)
     ON DELETE NO ACTION
     ON UPDATE NO ACTION,
