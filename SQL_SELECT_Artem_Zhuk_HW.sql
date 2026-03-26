@@ -14,8 +14,9 @@ SET search_path TO dvdrental;
 -- Task 1.3: "Since 2015" means release_year >= 2015 (2015 included)
 -- Task 2.1: Last store = store where staff processed their most recent payment in 2017.
 -- Task 2.2: Age groups based on MPA rating system (G / PG / PG-13 / R / NC-17)
--- Task 3:   Current year is 2026, used to calculate years inactive in V1.
---           V2 calculates gaps between film years, not exact dates.
+-- Task 3 V1: Returns only actor(s) with the maximum gap value.
+--            Uses CURRENT_DATE instead of hardcoded year.
+--            V2 calculates gaps between sequential film years per actor.
 -- ==================================================================
 
 -- ########################################################################
@@ -42,14 +43,15 @@ FROM public.film f
 INNER JOIN public.film_category fc ON f.film_id = fc.film_id
 INNER JOIN public.category c ON fc.category_id = c.category_id
 WHERE 
-    c.name = 'Animation'
+    UPPER(c.name) = 'ANIMATION'
     AND f.release_year BETWEEN 2017 AND 2019
     AND f.rental_rate > 1
 ORDER BY f.title;
 
+-- ========================================
 -- Why we use INNER JOIN:
--- INNER JOIN only shows movies that have a category assigned.
--- This gives us clean data without orphaned records.
+-- INNER JOIN only shows movies that have a category
+-- This helps us get clean data without errors
 
 -- ==================================================================
 -- SOLUTION 2: SUBQUERY
@@ -67,12 +69,14 @@ WHERE
         WHERE fc.category_id = (
             SELECT c.category_id 
             FROM public.category c 
-            WHERE c.name = 'Animation'
+            WHERE UPPER(c.name) = 'ANIMATION'
         )
     )
     AND f.release_year BETWEEN 2017 AND 2019
     AND f.rental_rate > 1
 ORDER BY f.title;
+
+-- ========================================
 
 -- ==================================================================
 -- SOLUTION 3: CTE
@@ -81,7 +85,7 @@ ORDER BY f.title;
 WITH animation_category AS (
     SELECT category_id
     FROM public.category
-    WHERE name = 'Animation'
+    WHERE UPPER(name) = 'ANIMATION'
 ),
 animation_films AS (
     SELECT fc.film_id
@@ -99,11 +103,14 @@ WHERE
     AND f.rental_rate > 1
 ORDER BY f.title;
 
+-- ========================================
 -- **ANALYSIS FOR TASK 1.1:**
--- JOIN: cleanest option here, easy to follow
--- SUBQUERY: works but gets nested quickly, harder to read
--- CTE: nice when you want to see each step, bit overkill for this task
--- Best choice: JOIN - simple and does the job
+-- Good and bad points:
+-- JOIN: Simple and fast, easy to read
+-- SUBQUERY: More parts, can be slower with big data
+-- CTE: Very clear steps, easy to change later
+-- Best choice: JOIN method - simple and works well
+
 
 -- ########################################################################
 
@@ -288,11 +295,11 @@ LIMIT 5;
 -- ########################################################################
 
 -- **TASK 1.4: Count Drama, Travel, Documentary movies per year**
--- Business need: Track movie type trends by year for genre-specific marketing
+-- Business need: Track movie types by year for marketing
 -- What we want:
--- - Count each genre separately per year
--- - Show results sorted by year descending
--- - Handle years where some genres have 0 movies (NULL handling)
+-- - Count each movie type separately
+-- - Show results by year
+-- - Include years even if some types have 0 movies
 
 -- ==================================================================
 -- SOLUTION 1: JOIN with CASE
@@ -300,19 +307,20 @@ LIMIT 5;
 -- Task 1.4: Count movie types using JOIN with CASE
 SELECT 
     f.release_year,
-    COUNT(CASE WHEN c.name = 'Drama' THEN 1 END) AS number_of_drama_movies,
-    COUNT(CASE WHEN c.name = 'Travel' THEN 1 END) AS number_of_travel_movies,
-    COUNT(CASE WHEN c.name = 'Documentary' THEN 1 END) AS number_of_documentary_movies
+    COUNT(CASE WHEN UPPER(c.name) = 'DRAMA' THEN 1 END) AS number_of_drama_movies,
+    COUNT(CASE WHEN UPPER(c.name) = 'TRAVEL' THEN 1 END) AS number_of_travel_movies,
+    COUNT(CASE WHEN UPPER(c.name) = 'DOCUMENTARY' THEN 1 END) AS number_of_documentary_movies
 FROM public.film f
 INNER JOIN public.film_category fc ON f.film_id = fc.film_id
 INNER JOIN public.category c ON fc.category_id = c.category_id
-WHERE c.name IN ('Drama', 'Travel', 'Documentary')
+WHERE UPPER(c.name) IN ('DRAMA', 'TRAVEL', 'DOCUMENTARY')
 GROUP BY f.release_year
 ORDER BY f.release_year DESC;
 
+-- ========================================
 -- Why we use INNER JOIN:
--- Only includes movies that have categories assigned.
--- Filters to target categories early, which improves performance.
+-- Only includes movies that have categories assigned
+-- Filters to our target categories only for better speed
 
 -- ==================================================================
 -- SOLUTION 2: SUBQUERY
@@ -324,21 +332,21 @@ SELECT
      FROM public.film f2
      INNER JOIN public.film_category fc2 ON f2.film_id = fc2.film_id
      INNER JOIN public.category c2 ON fc2.category_id = c2.category_id
-     WHERE c2.name = 'Drama' 
+     WHERE UPPER(c2.name) = 'DRAMA' 
      AND f2.release_year = years.release_year
     ) AS number_of_drama_movies,
     (SELECT COUNT(*)
      FROM public.film f2
      INNER JOIN public.film_category fc2 ON f2.film_id = fc2.film_id
      INNER JOIN public.category c2 ON fc2.category_id = c2.category_id
-     WHERE c2.name = 'Travel' 
+     WHERE UPPER(c2.name) = 'TRAVEL' 
      AND f2.release_year = years.release_year
     ) AS number_of_travel_movies,
     (SELECT COUNT(*)
      FROM public.film f2
      INNER JOIN public.film_category fc2 ON f2.film_id = fc2.film_id
      INNER JOIN public.category c2 ON fc2.category_id = c2.category_id
-     WHERE c2.name = 'Documentary' 
+     WHERE UPPER(c2.name) = 'DOCUMENTARY' 
      AND f2.release_year = years.release_year
     ) AS number_of_documentary_movies
 FROM (
@@ -346,9 +354,11 @@ FROM (
     FROM public.film f
     INNER JOIN public.film_category fc ON f.film_id = fc.film_id
     INNER JOIN public.category c ON fc.category_id = c.category_id
-    WHERE c.name IN ('Drama', 'Travel', 'Documentary')
+    WHERE UPPER(c.name) IN ('DRAMA', 'TRAVEL', 'DOCUMENTARY')
 ) years
 ORDER BY release_year DESC;
+
+-- ========================================
 
 -- ==================================================================
 -- SOLUTION 3: CTE
@@ -357,7 +367,7 @@ ORDER BY release_year DESC;
 WITH target_categories AS (
     SELECT category_id, name
     FROM public.category
-    WHERE name IN ('Drama', 'Travel', 'Documentary')
+    WHERE UPPER(name) IN ('DRAMA', 'TRAVEL', 'DOCUMENTARY')
 ),
 genre_films AS (
     SELECT 
@@ -369,18 +379,20 @@ genre_films AS (
 )
 SELECT 
     release_year,
-    COUNT(CASE WHEN genre = 'Drama' THEN 1 END) AS number_of_drama_movies,
-    COUNT(CASE WHEN genre = 'Travel' THEN 1 END) AS number_of_travel_movies,
-    COUNT(CASE WHEN genre = 'Documentary' THEN 1 END) AS number_of_documentary_movies
+    COUNT(CASE WHEN UPPER(genre) = 'DRAMA' THEN 1 END) AS number_of_drama_movies,
+    COUNT(CASE WHEN UPPER(genre) = 'TRAVEL' THEN 1 END) AS number_of_travel_movies,
+    COUNT(CASE WHEN UPPER(genre) = 'DOCUMENTARY' THEN 1 END) AS number_of_documentary_movies
 FROM genre_films
 GROUP BY release_year
 ORDER BY release_year DESC;
 
+-- ========================================
 -- **ANALYSIS FOR TASK 1.4:**
--- JOIN with CASE: counts everything in one pass, pretty efficient
--- SUBQUERY: runs 3 separate counts per year, lot of repeated work
--- CTE: readable but similar performance to JOIN with CASE
--- Best choice: JOIN with CASE - does everything at once
+-- Good and bad points:
+-- JOIN with CASE: One query, fast counting
+-- SUBQUERY: Many table reads, slower but very readable
+-- CTE: Good balance of clear code and speed
+-- Best choice: JOIN with CASE - fastest single-pass solution
 
 -- ########################################################################
 -- PART 2: ADVANCED QUERIES
@@ -617,35 +629,57 @@ LIMIT 5;
 
 -- **TASK 3 V1: Gap between actor's latest film and current year**
 -- Business need: Find actors with the longest career breaks
+-- Task question: Which actors didn't act for a longer period than the others?
 -- What we want:
--- - Years since each actor's last movie
--- - Current year = 2026
--- - Include all actors who have film history
+-- - Find the maximum gap between last film year and current year
+-- - Return only actor(s) who have that maximum gap value
+-- - Use CURRENT_DATE instead of hardcoded year
 
 -- ==================================================================
 -- SOLUTION 1: JOIN
 -- ==================================================================
 -- Task 3 V1: Actor inactivity using JOIN method
-SELECT 
+-- Step 1: CTE calculates the maximum gap across all actors
+-- Step 2: Main query returns only actors whose gap equals that maximum
+WITH max_inactive_years AS (
+    SELECT MAX(EXTRACT(YEAR FROM CURRENT_DATE) - last_film_year) AS max_gap
+    FROM (
+        SELECT 
+            a.actor_id,
+            MAX(f.release_year) AS last_film_year
+        FROM public.actor a
+        INNER JOIN public.film_actor fa ON a.actor_id = fa.actor_id
+        INNER JOIN public.film f ON fa.film_id = f.film_id
+        GROUP BY a.actor_id
+    ) actor_last_films
+)
+SELECT
     a.first_name,
     a.last_name,
     MAX(f.release_year) AS last_film_year,
-    (2026 - MAX(f.release_year)) AS years_inactive
+    (EXTRACT(YEAR FROM CURRENT_DATE) - MAX(f.release_year)) AS years_inactive
 FROM public.actor a
 INNER JOIN public.film_actor fa ON a.actor_id = fa.actor_id
 INNER JOIN public.film f ON fa.film_id = f.film_id
-GROUP BY a.actor_id, a.first_name, a.last_name
-ORDER BY years_inactive DESC, a.last_name, a.first_name;
+CROSS JOIN max_inactive_years miy
+GROUP BY a.actor_id, a.first_name, a.last_name, miy.max_gap
+HAVING (EXTRACT(YEAR FROM CURRENT_DATE) - MAX(f.release_year)) = miy.max_gap
+ORDER BY a.last_name, a.first_name;
 
--- Why we use INNER JOIN:
--- Only includes actors who have appeared in at least one film.
--- Actors with no film history are excluded.
+-- INNER JOIN between actor and film_actor:
+--   Only includes actors who have at least one film.
+--   LEFT JOIN would keep actors with no films and break the gap calculation.
+-- CROSS JOIN with max_inactive_years:
+--   max_inactive_years has one row with the max gap value.
+--   CROSS JOIN copies that value to every actor row so HAVING can compare against it.
 
 -- ==================================================================
 -- SOLUTION 2: SUBQUERY
 -- ==================================================================
 -- Task 3 V1: Actor inactivity using subquery method
-SELECT 
+-- Correlated subqueries calculate last film year per actor in SELECT and WHERE.
+-- An inner subquery finds the global maximum gap for the WHERE filter.
+SELECT
     a.first_name,
     a.last_name,
     (SELECT MAX(f.release_year)
@@ -653,47 +687,93 @@ SELECT
      INNER JOIN public.film_actor fa ON f.film_id = fa.film_id
      WHERE fa.actor_id = a.actor_id
     ) AS last_film_year,
-    (2026 - (SELECT MAX(f.release_year)
-             FROM public.film f
-             INNER JOIN public.film_actor fa ON f.film_id = fa.film_id
-             WHERE fa.actor_id = a.actor_id
-            )
-    ) AS years_inactive
+    (EXTRACT(YEAR FROM CURRENT_DATE) - (
+        SELECT MAX(f.release_year)
+        FROM public.film f
+        INNER JOIN public.film_actor fa ON f.film_id = fa.film_id
+        WHERE fa.actor_id = a.actor_id
+    )) AS years_inactive
 FROM public.actor a
 WHERE a.actor_id IN (
     SELECT DISTINCT fa.actor_id
     FROM public.film_actor fa
 )
-ORDER BY years_inactive DESC, a.last_name, a.first_name;
+AND (EXTRACT(YEAR FROM CURRENT_DATE) - (
+    SELECT MAX(f.release_year)
+    FROM public.film f
+    INNER JOIN public.film_actor fa ON f.film_id = fa.film_id
+    WHERE fa.actor_id = a.actor_id
+)) = (
+    SELECT MAX(EXTRACT(YEAR FROM CURRENT_DATE) - last_year)
+    FROM (
+        SELECT a2.actor_id, MAX(f2.release_year) AS last_year
+        FROM public.actor a2
+        INNER JOIN public.film_actor fa2 ON a2.actor_id = fa2.actor_id
+        INNER JOIN public.film f2 ON fa2.film_id = f2.film_id
+        GROUP BY a2.actor_id
+    ) actor_years
+)
+ORDER BY a.last_name, a.first_name;
 
+-- INNER JOIN inside correlated subquery:
+--   Ensures every film_actor row connects to a real film with release_year.
+-- IN subquery:
+--   Filters out actors with no film history before the main logic runs.
+-- Deepest subquery uses GROUP BY actor_id:
+--   We need one last_year per actor before taking MAX() of all gaps.
+--   Without GROUP BY we would get the single highest year in the whole database.
 -- ==================================================================
 -- SOLUTION 3: CTE
 -- ==================================================================
 -- Task 3 V1: Actor inactivity using CTE method
-WITH actor_last_film AS (
-    SELECT 
-        a.actor_id,
-        a.first_name,
-        a.last_name,
-        MAX(f.release_year) AS last_film_year
-    FROM public.actor a
-    INNER JOIN public.film_actor fa ON a.actor_id = fa.actor_id
-    INNER JOIN public.film f ON fa.film_id = f.film_id
-    GROUP BY a.actor_id, a.first_name, a.last_name
+-- max_inactive_years: calculates the single maximum gap value across all actors
+-- Final SELECT: filters to only actors matching that maximum gap
+WITH max_inactive_years AS (
+    SELECT MAX(last_film_year_per_actor) AS max_gap
+    FROM (
+        SELECT 
+            EXTRACT(YEAR FROM CURRENT_DATE) - MAX(f.release_year) AS last_film_year_per_actor
+        FROM public.actor a
+        INNER JOIN public.film_actor fa ON a.actor_id = fa.actor_id
+        INNER JOIN public.film f ON fa.film_id = f.film_id
+        GROUP BY a.actor_id
+    ) actor_gaps
 )
-SELECT 
-    first_name,
-    last_name,
-    last_film_year,
-    (2026 - last_film_year) AS years_inactive
-FROM actor_last_film
-ORDER BY years_inactive DESC, last_name, first_name;
+SELECT
+    a.first_name,
+    a.last_name,
+    MAX(f.release_year) AS last_film_year,
+    (EXTRACT(YEAR FROM CURRENT_DATE) - MAX(f.release_year)) AS years_inactive
+FROM public.actor a
+INNER JOIN public.film_actor fa ON a.actor_id = fa.actor_id
+INNER JOIN public.film f ON fa.film_id = f.film_id
+CROSS JOIN max_inactive_years miy
+GROUP BY a.actor_id, a.first_name, a.last_name, miy.max_gap
+HAVING (EXTRACT(YEAR FROM CURRENT_DATE) - MAX(f.release_year)) = miy.max_gap
+ORDER BY a.last_name, a.first_name;
+
+-- INNER JOIN in max_inactive_years CTE:
+--   Only actors with at least one film are included.
+-- Subquery inside max_inactive_years calculates gap per actor first,
+--   then outer MAX() finds the biggest gap. This avoids nested aggregate error.
+-- CROSS JOIN with max_gap:
+--   max_gap has exactly one row. CROSS JOIN copies that value to every row
+--   so WHERE can filter to only actors with the biggest gap.
+-- Why WHERE and not HAVING in final SELECT:
+--   No GROUP BY in final SELECT so WHERE is correct here.
+--   We filter plain column values, not aggregate function results.
+
 
 -- **ANALYSIS FOR TASK 3 V1:**
--- JOIN: simple aggregation, easy to write and understand
--- SUBQUERY: calculates last film year twice per actor, unnecessary work
--- CTE: calculates it once and reuses - cleaner approach
--- Best choice: CTE - avoids repeating the same calculation twice
+-- JOIN:     we need an extra subquery inside the CTE because PostgreSQL
+--           does not allow MAX inside MAX. the logic is in two places
+--           (CTE and HAVING) so it is harder to read.
+-- SUBQUERY: the longest solution. we write the same calculation three times.
+--           for each actor row the database runs a separate subquery,
+--           so it is slow when there are many actors.
+-- CTE:      the cleanest solution. each step does one small job.
+--           no repeated code, easy to read, easy to fix if something is wrong.
+-- Best choice: CTE - simple steps, one job per block, easiest to understand.
 
 -- ########################################################################
 
