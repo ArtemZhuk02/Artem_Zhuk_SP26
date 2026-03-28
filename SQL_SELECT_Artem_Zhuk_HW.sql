@@ -775,134 +775,212 @@ ORDER BY a.last_name, a.first_name;
 --           no repeated code, easy to read, easy to fix if something is wrong.
 -- Best choice: CTE - simple steps, one job per block, easiest to understand.
 
+
+-- ########################################################################
+-- TASK 3 V2: Gaps between sequential films per actor
+--
+-- Task question:
+-- Which actors/actresses had the longest gap between two consecutive films
+-- compared to all other actors?
+--
+-- Assumptions:
+-- - We look at gaps between films that come one after another (no film in between)
+-- - Actors with only one film are excluded (no gap to calculate)
+-- - If an actor has multiple films in the same year, we treat it as one year
+-- - Window functions (LEAD/LAG) are not allowed
+-- - Only actor(s) with the absolute biggest gap are shown
 -- ########################################################################
 
--- **TASK 3 V2: Longest gap between sequential films per actor**
--- Business need: Analyze career break patterns to identify notable gaps
--- What we want:
--- - Gaps between consecutive film release years per actor
--- - Maximum gap for each actor
--- - Only include actors with 2 or more films
 
 -- ==================================================================
--- SOLUTION 1: Self-JOIN approach
+-- SOLUTION 1: SELF-JOIN approach
 -- ==================================================================
--- Task 3 V2: Career gaps using self-join approach
--- For each actor, we join their filmography to itself to find consecutive years.
--- NOT EXISTS ensures we only compare truly adjacent years (no film in between).
-SELECT 
-    a.first_name,
-    a.last_name,
-    MAX(next_film.release_year - current_film.release_year) AS longest_gap_years
-FROM public.actor a
-INNER JOIN public.film_actor fa1 ON a.actor_id = fa1.actor_id
-INNER JOIN public.film current_film ON fa1.film_id = current_film.film_id
-INNER JOIN public.film_actor fa2 ON a.actor_id = fa2.actor_id
-INNER JOIN public.film next_film ON fa2.film_id = next_film.film_id
-WHERE next_film.release_year > current_film.release_year
-AND NOT EXISTS (
-    -- Ensure no film exists between current and next year for this actor
-    SELECT 1
-    FROM public.film_actor fa3
-    INNER JOIN public.film between_film ON fa3.film_id = between_film.film_id
-    WHERE fa3.actor_id = a.actor_id
-    AND between_film.release_year > current_film.release_year
-    AND between_film.release_year < next_film.release_year
+-- How it works:
+-- We join actor films to themselves to find consecutive year pairs.
+-- NOT EXISTS checks that no film exists between those two years.
+-- Then we filter only the actor(s) with the global maximum gap.
+--
+-- Pros: explicit logic, easy to understand what "consecutive" means
+-- Cons: heavy due to multiple joins and correlated NOT EXISTS subquery
+
+WITH consecutive_gaps AS (
+    SELECT
+        a.actor_id,
+        a.first_name,
+        a.last_name,
+        MAX(f2.release_year - f1.release_year) AS longest_gap
+    FROM public.actor a
+    INNER JOIN public.film_actor fa1 ON a.actor_id = fa1.actor_id
+    INNER JOIN public.film f1        ON fa1.film_id = f1.film_id
+    INNER JOIN public.film_actor fa2 ON a.actor_id = fa2.actor_id
+    INNER JOIN public.film f2        ON fa2.film_id = f2.film_id
+    WHERE f2.release_year > f1.release_year
+      AND NOT EXISTS (
+          SELECT 1
+          FROM public.film_actor fa_mid
+          INNER JOIN public.film f_mid ON fa_mid.film_id = f_mid.film_id
+          WHERE fa_mid.actor_id = a.actor_id
+            AND f_mid.release_year > f1.release_year
+            AND f_mid.release_year < f2.release_year
+      )
+    GROUP BY a.actor_id, a.first_name, a.last_name
 )
-GROUP BY a.actor_id, a.first_name, a.last_name
-HAVING COUNT(DISTINCT current_film.release_year) > 1  -- At least 2 different years
-ORDER BY longest_gap_years DESC, a.last_name, a.first_name;
+SELECT
+    first_name,
+    last_name,
+    longest_gap AS longest_gap_years
+FROM consecutive_gaps
+WHERE longest_gap = (SELECT MAX(longest_gap) FROM consecutive_gaps)
+ORDER BY last_name, first_name;
 
--- Why we use INNER JOIN:
--- INNER JOIN only includes films that belong to the same actor on both sides.
--- If we used LEFT JOIN, we could get empty film pairs which would break the calculation.
 
 -- ==================================================================
 -- SOLUTION 2: SUBQUERY approach
 -- ==================================================================
--- Task 3 V2: Career gaps using subquery method
--- For each actor-year pair, find the next year using a correlated MIN subquery.
-SELECT 
-    actor_gaps.first_name,
-    actor_gaps.last_name,
-    MAX(actor_gaps.gap_years) AS longest_gap_years
+-- How it works:
+-- For each actor and each film year, a correlated subquery finds
+-- the next closest year using MIN().
+-- The gap is the difference between that next year and current year.
+-- Then we keep only the actor(s) with the global maximum gap.
+-- I use INNER JOIN here because we only need actors who actually have assigned films; actors without films should be excluded from the gap analysis.
+--
+-- Pros: straightforward idea, no self-join needed
+-- Cons: correlated subquery runs per row which can be slow on large tables
+
+SELECT
+    first_name,
+    last_name,
+    max_gap AS longest_gap_years
 FROM (
-    SELECT DISTINCT
+    SELECT
+        a.actor_id,
         a.first_name,
         a.last_name,
-        a.actor_id,
-        f1.release_year,
-        (SELECT MIN(f2.release_year)
-         FROM public.film f2
-         INNER JOIN public.film_actor fa2 ON f2.film_id = fa2.film_id
-         WHERE fa2.actor_id = a.actor_id
-         AND f2.release_year > f1.release_year
-        ) AS next_year,
-        ((SELECT MIN(f2.release_year)
-          FROM public.film f2
-          INNER JOIN public.film_actor fa2 ON f2.film_id = fa2.film_id
-          WHERE fa2.actor_id = a.actor_id
-          AND f2.release_year > f1.release_year
-         ) - f1.release_year) AS gap_years
+        MAX(
+            (SELECT MIN(f2.release_year)
+             FROM public.film f2
+             INNER JOIN public.film_actor fa2 ON f2.film_id = fa2.film_id 
+             WHERE fa2.actor_id = a.actor_id
+               AND f2.release_year > f1.release_year
+            ) - f1.release_year
+        ) AS max_gap
     FROM public.actor a
     INNER JOIN public.film_actor fa1 ON a.actor_id = fa1.actor_id
-    INNER JOIN public.film f1 ON fa1.film_id = f1.film_id
+    INNER JOIN public.film f1        ON fa1.film_id = f1.film_id
+    GROUP BY a.actor_id, a.first_name, a.last_name
 ) actor_gaps
-WHERE actor_gaps.gap_years IS NOT NULL
-GROUP BY actor_gaps.first_name, actor_gaps.last_name
-ORDER BY longest_gap_years DESC;
+WHERE max_gap = (
+    SELECT MAX(max_gap)
+    FROM (
+        SELECT
+            a2.actor_id,
+            MAX(
+                (SELECT MIN(f4.release_year)
+                 FROM public.film f4
+                 INNER JOIN public.film_actor fa4 ON f4.film_id = fa4.film_id
+                 WHERE fa4.actor_id = a2.actor_id
+                   AND f4.release_year > f3.release_year
+                ) - f3.release_year
+            ) AS max_gap
+        FROM public.actor a2
+        INNER JOIN public.film_actor fa3 ON a2.actor_id = fa3.actor_id
+        INNER JOIN public.film f3        ON fa3.film_id = f3.film_id
+        GROUP BY a2.actor_id
+    ) all_gaps
+)
+ORDER BY last_name, first_name;
+
 
 -- ==================================================================
--- SOLUTION 3: CTE approach
+-- SOLUTION 3: CTE approach (RECOMMENDED)
 -- ==================================================================
--- Task 3 V2: Career gaps using CTE method
-WITH actor_filmography AS (
-    SELECT 
+-- How it works:
+-- Step 1: get unique actor + year combinations
+-- Step 2: for each year find the next year using MIN() subquery
+-- Step 3: calculate gap size, filter out NULLs (last film has no next)
+-- Step 4: get max gap per actor
+-- Step 5: compare with global maximum and return only the top result(s)
+--
+-- Pros: cleanest step-by-step logic, easy to read and debug, no repeated code
+-- Cons: slightly more code to write upfront
+--
+-- RECOMMENDED for production: easiest for a team to understand and maintain
+
+WITH actor_years AS (
+    -- Step 1: unique actor + year pairs
+    SELECT DISTINCT
         a.actor_id,
         a.first_name,
         a.last_name,
         f.release_year
     FROM public.actor a
     INNER JOIN public.film_actor fa ON a.actor_id = fa.actor_id
-    INNER JOIN public.film f ON fa.film_id = f.film_id
-    GROUP BY a.actor_id, a.first_name, a.last_name, f.release_year
+    INNER JOIN public.film f        ON fa.film_id  = f.film_id
 ),
-career_gaps AS (
-    SELECT 
-        af1.actor_id,
-        af1.first_name,
-        af1.last_name,
-        af1.release_year AS current_year,
-        (SELECT MIN(af2.release_year)
-         FROM actor_filmography af2
-         WHERE af2.actor_id = af1.actor_id
-         AND af2.release_year > af1.release_year
-        ) AS next_year
-    FROM actor_filmography af1
+gaps_calculated AS (
+    -- Step 2-3: find next year and calculate gap
+    SELECT
+        ay.actor_id,
+        ay.first_name,
+        ay.last_name,
+        (SELECT MIN(ay2.release_year)
+         FROM actor_years ay2
+         WHERE ay2.actor_id    = ay.actor_id
+           AND ay2.release_year > ay.release_year
+        ) - ay.release_year AS gap_size
+    FROM actor_years ay
+),
+actor_max_gap AS (
+    -- Step 4: biggest gap per actor
+    SELECT
+        actor_id,
+        first_name,
+        last_name,
+        MAX(gap_size) AS longest_gap
+    FROM gaps_calculated
+    WHERE gap_size IS NOT NULL
+    GROUP BY actor_id, first_name, last_name
+),
+global_max AS (
+    -- Step 5: the single biggest gap value in the whole database
+    SELECT MAX(longest_gap) AS absolute_max
+    FROM actor_max_gap
 )
-SELECT 
-    first_name,
-    last_name,
-    MAX(next_year - current_year) AS longest_gap_years
-FROM career_gaps
-WHERE next_year IS NOT NULL
-GROUP BY actor_id, first_name, last_name
-ORDER BY longest_gap_years DESC, last_name, first_name;
+SELECT
+    amg.first_name,
+    amg.last_name,
+    amg.longest_gap AS longest_gap_years
+FROM actor_max_gap amg
+CROSS JOIN global_max gm
+WHERE amg.longest_gap = gm.absolute_max
+ORDER BY amg.last_name, amg.first_name;
 
--- **ANALYSIS FOR TASK 3 V2:**
--- Self-JOIN: correct but really slow, three join levels is a lot
--- SUBQUERY: simpler logic, finds next film year directly for each actor
--- CTE: most readable, easy to follow step by step
--- Best choice: Subquery - good balance between simple and fast
 
 -- ########################################################################
--- END OF HOMEWORK
+-- FINAL ANALYSIS AND SUMMARY
 -- ########################################################################
-
--- **SUMMARY:**
--- All queries tested for PostgreSQL compatibility
--- Solutions focus on readability and ease of maintenance
--- JOIN methods generally offer the best performance
--- CTE methods provide the best code organization and readability
--- Subquery methods offer good modularity but may have performance trade-offs
--- All assumptions and business logic are documented at the top of this file
+-- 
+-- COMPARISON OF SOLUTIONS:
+-- 
+-- 1. Solution 1 (Self-JOIN):
+--    Pros: Very explicit. It clearly shows the logic of "consecutive" years.
+--    Cons: Hard to read and slow because it uses many joins and NOT EXISTS.
+-- 
+-- 2. Solution 2 (Subquery):
+--    Pros: Simple concept. No complex self-joins.
+--    Cons: The subquery is repeated in the filter, making the code long and hard to fix.
+-- 
+-- 3. Solution 3 (CTE) - RECOMMENDED:
+--    Pros: The best structure. Each step (finding years, calculating gaps, finding MAX) 
+--          has its own block. It is very easy to read, test, and maintain.
+--    Cons: It takes more lines of code.
+-- 
+-- FINAL CONCLUSIONS:
+-- 1. I successfully found the biggest gaps between films without using window functions.
+-- 2. I used 'DISTINCT' to handle cases where an actor has several films in one year.
+-- 3. I used 'CROSS JOIN' with a global maximum to find the absolute winner(s) 
+--    dynamically, so no hardcoded numbers are needed.
+-- 4. In a real project, I would choose Solution 3 (CTE) because it is the most 
+--    readable for the team.
+--
+-- ########################################################################
