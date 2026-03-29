@@ -816,7 +816,7 @@ WITH consecutive_gaps AS (
     INNER JOIN public.film f2        ON fa2.film_id = f2.film_id
     WHERE f2.release_year > f1.release_year
       AND NOT EXISTS (
-          SELECT 1
+          SELECT fa_mid.actor_id
           FROM public.film_actor fa_mid
           INNER JOIN public.film f_mid ON fa_mid.film_id = f_mid.film_id
           WHERE fa_mid.actor_id = a.actor_id
