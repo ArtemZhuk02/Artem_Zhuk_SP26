@@ -37,14 +37,21 @@
 -- 1. SETUP
 -- ================================================================
 
+-- Step 1: Create the database.
+-- In PostgreSQL, CREATE DATABASE cannot run inside a transaction block
+-- and does not support IF NOT EXISTS syntax (unlike MySQL).
+-- Run this line manually once before executing this script,
+-- only if the database does not exist yet:
+-- CREATE DATABASE ecommerce_marketplace;
+
 -- I drop the schema first so the script can run many times without errors.
 -- CASCADE removes all tables inside the schema too.
 -- Without IF EXISTS the second run would fail with "schema does not exist".
 -- This makes the whole script idempotent (same result on every run).
+
 DROP SCHEMA IF EXISTS ecommerce_marketplace CASCADE;
 CREATE SCHEMA ecommerce_marketplace;
 SET search_path TO ecommerce_marketplace;
-
 
 -- ================================================================
 -- 2. CREATE TABLES
@@ -141,7 +148,7 @@ SET search_path TO ecommerce_marketplace;
 --   CHECK on is_active → only 0 or 1 are allowed.
 --                        Without it: value 99 could be stored and break all
 --                        logic that checks if a user account is active.
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
     user_id       SERIAL       PRIMARY KEY,
     email         VARCHAR(255) NOT NULL UNIQUE,
     username      VARCHAR(100) NOT NULL UNIQUE,
@@ -172,7 +179,7 @@ CREATE TABLE users (
 -- CONSTRAINTS:
 --   UNIQUE on name → two categories cannot share the same name.
 --                    Without it: duplicate names would confuse users and reports.
-CREATE TABLE categories (
+CREATE TABLE IF NOT EXISTS categories (
     category_id        SERIAL       PRIMARY KEY,
     parent_category_id INT          REFERENCES categories(category_id),
     name               VARCHAR(100) NOT NULL UNIQUE,
@@ -198,7 +205,7 @@ CREATE TABLE categories (
 --   CHECK on is_default → only 0 or 1 allowed.
 --                         Without it: a value like 5 could break any logic
 --                         that relies on is_default = 1 to pick the main address.
-CREATE TABLE addresses (
+CREATE TABLE IF NOT EXISTS addresses (
     address_id SERIAL       PRIMARY KEY,
     user_id    INT          NOT NULL REFERENCES users(user_id),
     country    VARCHAR(100) NOT NULL,
@@ -222,7 +229,7 @@ CREATE TABLE addresses (
 -- WHAT HAPPENS IF FKs ARE MISSING:
 --   Without seller_id FK: a product has no owner. Returns and support fail.
 --   Without category_id FK: product is uncategorised. Search and filter break.
-CREATE TABLE products (
+CREATE TABLE IF NOT EXISTS products (
     product_id  SERIAL       PRIMARY KEY,
     seller_id   INT          NOT NULL REFERENCES users(user_id),
     category_id INT          NOT NULL REFERENCES categories(category_id),
@@ -253,7 +260,7 @@ CREATE TABLE products (
 --   CHECK price >= 0 → price cannot be negative.
 --                      Without it: a data-entry bug could set price = -50,
 --                      making the platform pay customers to buy items.
-CREATE TABLE product_price_history (
+CREATE TABLE IF NOT EXISTS product_price_history (
     price_history_id SERIAL        PRIMARY KEY,
     product_id       INT           NOT NULL REFERENCES products(product_id),
     price            DECIMAL(10,2) NOT NULL CHECK (price >= 0),
@@ -276,7 +283,7 @@ CREATE TABLE product_price_history (
 --   CHECK quantity >= 0 → stock cannot go below zero.
 --                         Without it: two simultaneous sales of the last item
 --                         could produce quantity = -1, which is impossible.
-CREATE TABLE inventory (
+CREATE TABLE IF NOT EXISTS inventory (
     inventory_id SERIAL    PRIMARY KEY,
     product_id   INT       NOT NULL UNIQUE REFERENCES products(product_id),
     quantity     INT       NOT NULL DEFAULT 0 CHECK (quantity >= 0),
@@ -301,7 +308,7 @@ CREATE TABLE inventory (
 --   CHECK total_amount >= 0 → order total cannot be negative.
 --                             Without it: a bug could create an order that
 --                             "pays" the customer for nothing.
-CREATE TABLE orders (
+CREATE TABLE IF NOT EXISTS orders (
     order_id     SERIAL        PRIMARY KEY,
     user_id      INT           NOT NULL REFERENCES users(user_id),
     address_id   INT           NOT NULL REFERENCES addresses(address_id),
@@ -333,7 +340,7 @@ CREATE TABLE orders (
 --                     Without it: typos like 'piad' or 'shiped' could be stored
 --                     and break any code that reads this column.
 --   note is nullable → not every status change needs a written note.
-CREATE TABLE order_status_history (
+CREATE TABLE IF NOT EXISTS order_status_history (
     status_history_id SERIAL      PRIMARY KEY,
     order_id          INT         NOT NULL REFERENCES orders(order_id),
     status            VARCHAR(50) NOT NULL
@@ -365,7 +372,7 @@ CREATE TABLE order_status_history (
 -- CONSTRAINTS:
 --   CHECK quantity > 0    → cannot order zero or negative items.
 --   CHECK unit_price >= 0 → price at time of purchase cannot be negative.
-CREATE TABLE order_items (
+CREATE TABLE IF NOT EXISTS order_items (
     order_item_id SERIAL        PRIMARY KEY,
     order_id      INT           NOT NULL REFERENCES orders(order_id),
     product_id    INT           NOT NULL REFERENCES products(product_id),
@@ -396,7 +403,7 @@ CREATE TABLE order_items (
 --                                  Without it: free text like 'telepathy' could be stored.
 --   CHECK on status              → only known payment statuses are accepted.
 --   paid_at is nullable          → an order can exist before payment completes.
-CREATE TABLE payments (
+CREATE TABLE IF NOT EXISTS payments (
     payment_id SERIAL        PRIMARY KEY,
     order_id   INT           NOT NULL UNIQUE REFERENCES orders(order_id),
     amount     DECIMAL(10,2) NOT NULL CHECK (amount > 0),
@@ -422,7 +429,7 @@ CREATE TABLE payments (
 --                               tracking number, making it impossible to
 --                               find the right parcel.
 --   actual_delivery is nullable → NULL until the parcel actually arrives.
-CREATE TABLE delivery (
+CREATE TABLE IF NOT EXISTS delivery (
     delivery_id        SERIAL       PRIMARY KEY,
     order_id           INT          NOT NULL UNIQUE REFERENCES orders(order_id),
     tracking_number    VARCHAR(100) NOT NULL UNIQUE,
@@ -444,7 +451,7 @@ CREATE TABLE delivery (
 --                            Without it: free text like 'bonus' could break
 --                            any code that calculates the discount amount.
 --   max_uses is nullable   → NULL means the code can be used unlimited times.
-CREATE TABLE discounts (
+CREATE TABLE IF NOT EXISTS discounts (
     discount_id   SERIAL        PRIMARY KEY,
     code          VARCHAR(50)   NOT NULL UNIQUE,
     discount_type VARCHAR(50)   NOT NULL
@@ -466,7 +473,7 @@ CREATE TABLE discounts (
 -- WHAT HAPPENS IF FKs ARE MISSING:
 --   A discount could be linked to an order or promo code that does not exist.
 --   Financial records would be wrong.
-CREATE TABLE order_discounts (
+CREATE TABLE IF NOT EXISTS order_discounts (
     order_id    INT       NOT NULL REFERENCES orders(order_id),
     discount_id INT       NOT NULL REFERENCES discounts(discount_id),
     applied_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -490,7 +497,7 @@ CREATE TABLE order_discounts (
 --                                   Without it: 0 or 999 could be stored,
 --                                   breaking the star display on the website.
 --   comment is nullable → a buyer may give only a star rating, no text.
-CREATE TABLE reviews (
+CREATE TABLE IF NOT EXISTS reviews (
     review_id  SERIAL    PRIMARY KEY,
     product_id INT       NOT NULL REFERENCES products(product_id),
     buyer_id   INT       NOT NULL REFERENCES users(user_id),
@@ -578,24 +585,24 @@ ON CONFLICT DO NOTHING;
 -- Now point root to itself so parent_category_id is never NULL.
 UPDATE categories
 SET    parent_category_id = category_id
-WHERE  name = 'Marketplace Root'
+WHERE  LOWER(name) = LOWER('Marketplace Root')
   AND  parent_category_id IS NULL;
 
 -- Child categories use a subquery to find the parent by name, not by ID.
 INSERT INTO categories (name, description, parent_category_id)
 SELECT 'Electronics', 'Phones, laptops, and other electronic devices',
-       (SELECT category_id FROM categories WHERE name = 'Marketplace Root')
-WHERE NOT EXISTS (SELECT 1 FROM categories WHERE name = 'Electronics');
+       (SELECT category_id FROM categories WHERE LOWER(name) = LOWER('Marketplace Root'))
+WHERE NOT EXISTS (SELECT 1 FROM categories WHERE LOWER(name) = LOWER('Electronics'));
 
 INSERT INTO categories (name, description, parent_category_id)
 SELECT 'Laptops', 'Gaming and work laptops',
-       (SELECT category_id FROM categories WHERE name = 'Electronics')
-WHERE NOT EXISTS (SELECT 1 FROM categories WHERE name = 'Laptops');
+       (SELECT category_id FROM categories WHERE LOWER(name) = LOWER('Electronics'))
+WHERE NOT EXISTS (SELECT 1 FROM categories WHERE LOWER(name) = LOWER('Laptops'));
 
 INSERT INTO categories (name, description, parent_category_id)
 SELECT 'Smartphones', 'Android and iOS smartphones',
-       (SELECT category_id FROM categories WHERE name = 'Electronics')
-WHERE NOT EXISTS (SELECT 1 FROM categories WHERE name = 'Smartphones');
+       (SELECT category_id FROM categories WHERE LOWER(name) = LOWER('Electronics'))
+WHERE NOT EXISTS (SELECT 1 FROM categories WHERE LOWER(name) = LOWER('Smartphones'));
 
 
 -- ----------------------------------------------------------------
@@ -657,7 +664,7 @@ WHERE  u.username = 'sofia_m'
 INSERT INTO products (seller_id, category_id, name, description)
 SELECT
     (SELECT user_id     FROM users      WHERE username = 'artem_zhuk'),
-    (SELECT category_id FROM categories WHERE name = 'Laptops'),
+    (SELECT category_id FROM categories WHERE LOWER(name) = LOWER('Laptops')),
     'MacBook M3',
     'Apple MacBook Pro, M3 chip, 16 GB RAM, 512 GB SSD'
 WHERE NOT EXISTS (SELECT 1 FROM products WHERE name = 'MacBook M3');
@@ -665,7 +672,7 @@ WHERE NOT EXISTS (SELECT 1 FROM products WHERE name = 'MacBook M3');
 INSERT INTO products (seller_id, category_id, name, description)
 SELECT
     (SELECT user_id     FROM users      WHERE username = 'artem_zhuk'),
-    (SELECT category_id FROM categories WHERE name = 'Smartphones'),
+    (SELECT category_id FROM categories WHERE LOWER(name) = LOWER('Smartphones')),
     'iPhone 15',
     'Apple iPhone 15, 128 GB, Midnight Black'
 WHERE NOT EXISTS (SELECT 1 FROM products WHERE name = 'iPhone 15');
@@ -673,7 +680,7 @@ WHERE NOT EXISTS (SELECT 1 FROM products WHERE name = 'iPhone 15');
 INSERT INTO products (seller_id, category_id, name, description)
 SELECT
     (SELECT user_id     FROM users      WHERE username = 'mykola_k'),
-    (SELECT category_id FROM categories WHERE name = 'Laptops'),
+    (SELECT category_id FROM categories WHERE LOWER(name) = LOWER('Laptops')),
     'Dell XPS 15',
     'Dell XPS 15, Intel i7, 32 GB RAM, 1 TB SSD'
 WHERE NOT EXISTS (SELECT 1 FROM products WHERE name = 'Dell XPS 15');
@@ -681,7 +688,7 @@ WHERE NOT EXISTS (SELECT 1 FROM products WHERE name = 'Dell XPS 15');
 INSERT INTO products (seller_id, category_id, name, description)
 SELECT
     (SELECT user_id     FROM users      WHERE username = 'mykola_k'),
-    (SELECT category_id FROM categories WHERE name = 'Smartphones'),
+    (SELECT category_id FROM categories WHERE LOWER(name) = LOWER('Smartphones')),
     'Samsung Galaxy S24',
     'Samsung Galaxy S24, 256 GB, Phantom Black'
 WHERE NOT EXISTS (SELECT 1 FROM products WHERE name = 'Samsung Galaxy S24');
