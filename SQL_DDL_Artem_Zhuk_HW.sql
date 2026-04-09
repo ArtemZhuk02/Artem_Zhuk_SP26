@@ -37,21 +37,14 @@
 -- 1. SETUP
 -- ================================================================
 
--- Step 1: Create the database.
--- In PostgreSQL, CREATE DATABASE cannot run inside a transaction block
--- and does not support IF NOT EXISTS syntax (unlike MySQL).
--- Run this line manually once before executing this script,
--- only if the database does not exist yet:
--- CREATE DATABASE ecommerce_marketplace;
-
 -- I drop the schema first so the script can run many times without errors.
 -- CASCADE removes all tables inside the schema too.
 -- Without IF EXISTS the second run would fail with "schema does not exist".
 -- This makes the whole script idempotent (same result on every run).
-
 DROP SCHEMA IF EXISTS ecommerce_marketplace CASCADE;
 CREATE SCHEMA ecommerce_marketplace;
 SET search_path TO ecommerce_marketplace;
+
 
 -- ================================================================
 -- 2. CREATE TABLES
@@ -148,7 +141,7 @@ SET search_path TO ecommerce_marketplace;
 --   CHECK on is_active → only 0 or 1 are allowed.
 --                        Without it: value 99 could be stored and break all
 --                        logic that checks if a user account is active.
-CREATE TABLE IF NOT EXISTS users (
+CREATE TABLE users (
     user_id       SERIAL       PRIMARY KEY,
     email         VARCHAR(255) NOT NULL UNIQUE,
     username      VARCHAR(100) NOT NULL UNIQUE,
@@ -179,7 +172,7 @@ CREATE TABLE IF NOT EXISTS users (
 -- CONSTRAINTS:
 --   UNIQUE on name → two categories cannot share the same name.
 --                    Without it: duplicate names would confuse users and reports.
-CREATE TABLE IF NOT EXISTS categories (
+CREATE TABLE categories (
     category_id        SERIAL       PRIMARY KEY,
     parent_category_id INT          REFERENCES categories(category_id),
     name               VARCHAR(100) NOT NULL UNIQUE,
@@ -205,7 +198,7 @@ CREATE TABLE IF NOT EXISTS categories (
 --   CHECK on is_default → only 0 or 1 allowed.
 --                         Without it: a value like 5 could break any logic
 --                         that relies on is_default = 1 to pick the main address.
-CREATE TABLE IF NOT EXISTS addresses (
+CREATE TABLE addresses (
     address_id SERIAL       PRIMARY KEY,
     user_id    INT          NOT NULL REFERENCES users(user_id),
     country    VARCHAR(100) NOT NULL,
@@ -229,7 +222,7 @@ CREATE TABLE IF NOT EXISTS addresses (
 -- WHAT HAPPENS IF FKs ARE MISSING:
 --   Without seller_id FK: a product has no owner. Returns and support fail.
 --   Without category_id FK: product is uncategorised. Search and filter break.
-CREATE TABLE IF NOT EXISTS products (
+CREATE TABLE products (
     product_id  SERIAL       PRIMARY KEY,
     seller_id   INT          NOT NULL REFERENCES users(user_id),
     category_id INT          NOT NULL REFERENCES categories(category_id),
@@ -260,7 +253,7 @@ CREATE TABLE IF NOT EXISTS products (
 --   CHECK price >= 0 → price cannot be negative.
 --                      Without it: a data-entry bug could set price = -50,
 --                      making the platform pay customers to buy items.
-CREATE TABLE IF NOT EXISTS product_price_history (
+CREATE TABLE product_price_history (
     price_history_id SERIAL        PRIMARY KEY,
     product_id       INT           NOT NULL REFERENCES products(product_id),
     price            DECIMAL(10,2) NOT NULL CHECK (price >= 0),
@@ -283,7 +276,7 @@ CREATE TABLE IF NOT EXISTS product_price_history (
 --   CHECK quantity >= 0 → stock cannot go below zero.
 --                         Without it: two simultaneous sales of the last item
 --                         could produce quantity = -1, which is impossible.
-CREATE TABLE IF NOT EXISTS inventory (
+CREATE TABLE inventory (
     inventory_id SERIAL    PRIMARY KEY,
     product_id   INT       NOT NULL UNIQUE REFERENCES products(product_id),
     quantity     INT       NOT NULL DEFAULT 0 CHECK (quantity >= 0),
@@ -308,7 +301,7 @@ CREATE TABLE IF NOT EXISTS inventory (
 --   CHECK total_amount >= 0 → order total cannot be negative.
 --                             Without it: a bug could create an order that
 --                             "pays" the customer for nothing.
-CREATE TABLE IF NOT EXISTS orders (
+CREATE TABLE orders (
     order_id     SERIAL        PRIMARY KEY,
     user_id      INT           NOT NULL REFERENCES users(user_id),
     address_id   INT           NOT NULL REFERENCES addresses(address_id),
@@ -340,7 +333,7 @@ CREATE TABLE IF NOT EXISTS orders (
 --                     Without it: typos like 'piad' or 'shiped' could be stored
 --                     and break any code that reads this column.
 --   note is nullable → not every status change needs a written note.
-CREATE TABLE IF NOT EXISTS order_status_history (
+CREATE TABLE order_status_history (
     status_history_id SERIAL      PRIMARY KEY,
     order_id          INT         NOT NULL REFERENCES orders(order_id),
     status            VARCHAR(50) NOT NULL
@@ -372,7 +365,7 @@ CREATE TABLE IF NOT EXISTS order_status_history (
 -- CONSTRAINTS:
 --   CHECK quantity > 0    → cannot order zero or negative items.
 --   CHECK unit_price >= 0 → price at time of purchase cannot be negative.
-CREATE TABLE IF NOT EXISTS order_items (
+CREATE TABLE order_items (
     order_item_id SERIAL        PRIMARY KEY,
     order_id      INT           NOT NULL REFERENCES orders(order_id),
     product_id    INT           NOT NULL REFERENCES products(product_id),
@@ -403,7 +396,7 @@ CREATE TABLE IF NOT EXISTS order_items (
 --                                  Without it: free text like 'telepathy' could be stored.
 --   CHECK on status              → only known payment statuses are accepted.
 --   paid_at is nullable          → an order can exist before payment completes.
-CREATE TABLE IF NOT EXISTS payments (
+CREATE TABLE payments (
     payment_id SERIAL        PRIMARY KEY,
     order_id   INT           NOT NULL UNIQUE REFERENCES orders(order_id),
     amount     DECIMAL(10,2) NOT NULL CHECK (amount > 0),
@@ -429,7 +422,7 @@ CREATE TABLE IF NOT EXISTS payments (
 --                               tracking number, making it impossible to
 --                               find the right parcel.
 --   actual_delivery is nullable → NULL until the parcel actually arrives.
-CREATE TABLE IF NOT EXISTS delivery (
+CREATE TABLE delivery (
     delivery_id        SERIAL       PRIMARY KEY,
     order_id           INT          NOT NULL UNIQUE REFERENCES orders(order_id),
     tracking_number    VARCHAR(100) NOT NULL UNIQUE,
@@ -451,7 +444,7 @@ CREATE TABLE IF NOT EXISTS delivery (
 --                            Without it: free text like 'bonus' could break
 --                            any code that calculates the discount amount.
 --   max_uses is nullable   → NULL means the code can be used unlimited times.
-CREATE TABLE IF NOT EXISTS discounts (
+CREATE TABLE discounts (
     discount_id   SERIAL        PRIMARY KEY,
     code          VARCHAR(50)   NOT NULL UNIQUE,
     discount_type VARCHAR(50)   NOT NULL
@@ -473,7 +466,7 @@ CREATE TABLE IF NOT EXISTS discounts (
 -- WHAT HAPPENS IF FKs ARE MISSING:
 --   A discount could be linked to an order or promo code that does not exist.
 --   Financial records would be wrong.
-CREATE TABLE IF NOT EXISTS order_discounts (
+CREATE TABLE order_discounts (
     order_id    INT       NOT NULL REFERENCES orders(order_id),
     discount_id INT       NOT NULL REFERENCES discounts(discount_id),
     applied_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -497,7 +490,7 @@ CREATE TABLE IF NOT EXISTS order_discounts (
 --                                   Without it: 0 or 999 could be stored,
 --                                   breaking the star display on the website.
 --   comment is nullable → a buyer may give only a star rating, no text.
-CREATE TABLE IF NOT EXISTS reviews (
+CREATE TABLE reviews (
     review_id  SERIAL    PRIMARY KEY,
     product_id INT       NOT NULL REFERENCES products(product_id),
     buyer_id   INT       NOT NULL REFERENCES users(user_id),
@@ -609,52 +602,54 @@ WHERE NOT EXISTS (SELECT 1 FROM categories WHERE LOWER(name) = LOWER('Smartphone
 -- addresses  (2 per user = 8 rows)
 -- ----------------------------------------------------------------
 -- No UNIQUE constraint on addresses, so I use WHERE NOT EXISTS on (user_id, street).
+-- street is compared as-is because I insert the same value I check.
+-- LOWER() is not needed here.
 INSERT INTO addresses (user_id, country, city, street, zip_code, is_default)
 SELECT u.user_id, 'Ukraine', 'Kyiv', 'Khreshchatyk 1', '01001', 1
 FROM   users u
-WHERE  u.username = 'artem_zhuk'
+WHERE  LOWER(u.username) = LOWER('artem_zhuk')
   AND  NOT EXISTS (SELECT 1 FROM addresses a WHERE a.user_id = u.user_id AND a.street = 'Khreshchatyk 1');
 
 INSERT INTO addresses (user_id, country, city, street, zip_code, is_default)
 SELECT u.user_id, 'Ukraine', 'Lviv', 'Svobody Avenue 5', '79000', 0
 FROM   users u
-WHERE  u.username = 'artem_zhuk'
+WHERE  LOWER(u.username) = LOWER('artem_zhuk')
   AND  NOT EXISTS (SELECT 1 FROM addresses a WHERE a.user_id = u.user_id AND a.street = 'Svobody Avenue 5');
 
 INSERT INTO addresses (user_id, country, city, street, zip_code, is_default)
 SELECT u.user_id, 'Ukraine', 'Lviv', 'Rynok Square 10', '79000', 1
 FROM   users u
-WHERE  u.username = 'olena_b'
+WHERE  LOWER(u.username) = LOWER('olena_b')
   AND  NOT EXISTS (SELECT 1 FROM addresses a WHERE a.user_id = u.user_id AND a.street = 'Rynok Square 10');
 
 INSERT INTO addresses (user_id, country, city, street, zip_code, is_default)
 SELECT u.user_id, 'Poland', 'Krakow', 'Florianska 12', '31-021', 0
 FROM   users u
-WHERE  u.username = 'olena_b'
+WHERE  LOWER(u.username) = LOWER('olena_b')
   AND  NOT EXISTS (SELECT 1 FROM addresses a WHERE a.user_id = u.user_id AND a.street = 'Florianska 12');
 
 INSERT INTO addresses (user_id, country, city, street, zip_code, is_default)
 SELECT u.user_id, 'Ukraine', 'Dnipro', 'Heroiv 3', '49000', 1
 FROM   users u
-WHERE  u.username = 'mykola_k'
+WHERE  LOWER(u.username) = LOWER('mykola_k')
   AND  NOT EXISTS (SELECT 1 FROM addresses a WHERE a.user_id = u.user_id AND a.street = 'Heroiv 3');
 
 INSERT INTO addresses (user_id, country, city, street, zip_code, is_default)
 SELECT u.user_id, 'Ukraine', 'Odesa', 'Derybasivska 7', '65000', 0
 FROM   users u
-WHERE  u.username = 'mykola_k'
+WHERE  LOWER(u.username) = LOWER('mykola_k')
   AND  NOT EXISTS (SELECT 1 FROM addresses a WHERE a.user_id = u.user_id AND a.street = 'Derybasivska 7');
 
 INSERT INTO addresses (user_id, country, city, street, zip_code, is_default)
 SELECT u.user_id, 'Ukraine', 'Kharkiv', 'Sumska 20', '61000', 1
 FROM   users u
-WHERE  u.username = 'sofia_m'
+WHERE  LOWER(u.username) = LOWER('sofia_m')
   AND  NOT EXISTS (SELECT 1 FROM addresses a WHERE a.user_id = u.user_id AND a.street = 'Sumska 20');
 
 INSERT INTO addresses (user_id, country, city, street, zip_code, is_default)
 SELECT u.user_id, 'Germany', 'Berlin', 'Unter den Linden 1', '10117', 0
 FROM   users u
-WHERE  u.username = 'sofia_m'
+WHERE  LOWER(u.username) = LOWER('sofia_m')
   AND  NOT EXISTS (SELECT 1 FROM addresses a WHERE a.user_id = u.user_id AND a.street = 'Unter den Linden 1');
 
 
@@ -663,35 +658,35 @@ WHERE  u.username = 'sofia_m'
 -- ----------------------------------------------------------------
 INSERT INTO products (seller_id, category_id, name, description)
 SELECT
-    (SELECT user_id     FROM users      WHERE username = 'artem_zhuk'),
+    (SELECT user_id     FROM users      WHERE LOWER(username) = LOWER('artem_zhuk')),
     (SELECT category_id FROM categories WHERE LOWER(name) = LOWER('Laptops')),
     'MacBook M3',
     'Apple MacBook Pro, M3 chip, 16 GB RAM, 512 GB SSD'
-WHERE NOT EXISTS (SELECT 1 FROM products WHERE name = 'MacBook M3');
+WHERE NOT EXISTS (SELECT 1 FROM products WHERE LOWER(name) = LOWER('MacBook M3'));
 
 INSERT INTO products (seller_id, category_id, name, description)
 SELECT
-    (SELECT user_id     FROM users      WHERE username = 'artem_zhuk'),
+    (SELECT user_id     FROM users      WHERE LOWER(username) = LOWER('artem_zhuk')),
     (SELECT category_id FROM categories WHERE LOWER(name) = LOWER('Smartphones')),
     'iPhone 15',
     'Apple iPhone 15, 128 GB, Midnight Black'
-WHERE NOT EXISTS (SELECT 1 FROM products WHERE name = 'iPhone 15');
+WHERE NOT EXISTS (SELECT 1 FROM products WHERE LOWER(name) = LOWER('iPhone 15'));
 
 INSERT INTO products (seller_id, category_id, name, description)
 SELECT
-    (SELECT user_id     FROM users      WHERE username = 'mykola_k'),
+    (SELECT user_id     FROM users      WHERE LOWER(username) = LOWER('mykola_k')),
     (SELECT category_id FROM categories WHERE LOWER(name) = LOWER('Laptops')),
     'Dell XPS 15',
     'Dell XPS 15, Intel i7, 32 GB RAM, 1 TB SSD'
-WHERE NOT EXISTS (SELECT 1 FROM products WHERE name = 'Dell XPS 15');
+WHERE NOT EXISTS (SELECT 1 FROM products WHERE LOWER(name) = LOWER('Dell XPS 15'));
 
 INSERT INTO products (seller_id, category_id, name, description)
 SELECT
-    (SELECT user_id     FROM users      WHERE username = 'mykola_k'),
+    (SELECT user_id     FROM users      WHERE LOWER(username) = LOWER('mykola_k')),
     (SELECT category_id FROM categories WHERE LOWER(name) = LOWER('Smartphones')),
     'Samsung Galaxy S24',
     'Samsung Galaxy S24, 256 GB, Phantom Black'
-WHERE NOT EXISTS (SELECT 1 FROM products WHERE name = 'Samsung Galaxy S24');
+WHERE NOT EXISTS (SELECT 1 FROM products WHERE LOWER(name) = LOWER('Samsung Galaxy S24'));
 
 
 -- ----------------------------------------------------------------
@@ -703,13 +698,13 @@ INSERT INTO product_price_history (product_id, price, valid_from, valid_to)
 SELECT product_id, 1800.00,
        CURRENT_TIMESTAMP - INTERVAL '30 days',
        CURRENT_TIMESTAMP - INTERVAL '1 day'
-FROM   products WHERE name = 'MacBook M3'
+FROM   products WHERE LOWER(name) = LOWER('MacBook M3')
   AND  NOT EXISTS (SELECT 1 FROM product_price_history p2
                    WHERE p2.product_id = products.product_id AND p2.price = 1800.00);
 
 INSERT INTO product_price_history (product_id, price, valid_from, valid_to)
 SELECT product_id, 2000.00, CURRENT_TIMESTAMP, '2099-12-31'
-FROM   products WHERE name = 'MacBook M3'
+FROM   products WHERE LOWER(name) = LOWER('MacBook M3')
   AND  NOT EXISTS (SELECT 1 FROM product_price_history p2
                    WHERE p2.product_id = products.product_id AND p2.price = 2000.00);
 
@@ -717,13 +712,13 @@ INSERT INTO product_price_history (product_id, price, valid_from, valid_to)
 SELECT product_id, 950.00,
        CURRENT_TIMESTAMP - INTERVAL '60 days',
        CURRENT_TIMESTAMP - INTERVAL '1 day'
-FROM   products WHERE name = 'iPhone 15'
+FROM   products WHERE LOWER(name) = LOWER('iPhone 15')
   AND  NOT EXISTS (SELECT 1 FROM product_price_history p2
                    WHERE p2.product_id = products.product_id AND p2.price = 950.00);
 
 INSERT INTO product_price_history (product_id, price, valid_from, valid_to)
 SELECT product_id, 1000.00, CURRENT_TIMESTAMP, '2099-12-31'
-FROM   products WHERE name = 'iPhone 15'
+FROM   products WHERE LOWER(name) = LOWER('iPhone 15')
   AND  NOT EXISTS (SELECT 1 FROM product_price_history p2
                    WHERE p2.product_id = products.product_id AND p2.price = 1000.00);
 
@@ -731,13 +726,13 @@ INSERT INTO product_price_history (product_id, price, valid_from, valid_to)
 SELECT product_id, 1500.00,
        CURRENT_TIMESTAMP - INTERVAL '15 days',
        CURRENT_TIMESTAMP - INTERVAL '1 day'
-FROM   products WHERE name = 'Dell XPS 15'
+FROM   products WHERE LOWER(name) = LOWER('Dell XPS 15')
   AND  NOT EXISTS (SELECT 1 FROM product_price_history p2
                    WHERE p2.product_id = products.product_id AND p2.price = 1500.00);
 
 INSERT INTO product_price_history (product_id, price, valid_from, valid_to)
 SELECT product_id, 1600.00, CURRENT_TIMESTAMP, '2099-12-31'
-FROM   products WHERE name = 'Dell XPS 15'
+FROM   products WHERE LOWER(name) = LOWER('Dell XPS 15')
   AND  NOT EXISTS (SELECT 1 FROM product_price_history p2
                    WHERE p2.product_id = products.product_id AND p2.price = 1600.00);
 
@@ -745,13 +740,13 @@ INSERT INTO product_price_history (product_id, price, valid_from, valid_to)
 SELECT product_id, 700.00,
        CURRENT_TIMESTAMP - INTERVAL '90 days',
        CURRENT_TIMESTAMP - INTERVAL '1 day'
-FROM   products WHERE name = 'Samsung Galaxy S24'
+FROM   products WHERE LOWER(name) = LOWER('Samsung Galaxy S24')
   AND  NOT EXISTS (SELECT 1 FROM product_price_history p2
                    WHERE p2.product_id = products.product_id AND p2.price = 700.00);
 
 INSERT INTO product_price_history (product_id, price, valid_from, valid_to)
 SELECT product_id, 750.00, CURRENT_TIMESTAMP, '2099-12-31'
-FROM   products WHERE name = 'Samsung Galaxy S24'
+FROM   products WHERE LOWER(name) = LOWER('Samsung Galaxy S24')
   AND  NOT EXISTS (SELECT 1 FROM product_price_history p2
                    WHERE p2.product_id = products.product_id AND p2.price = 750.00);
 
@@ -761,16 +756,16 @@ FROM   products WHERE name = 'Samsung Galaxy S24'
 -- ----------------------------------------------------------------
 -- ON CONFLICT DO NOTHING works here because product_id is UNIQUE.
 INSERT INTO inventory (product_id, quantity)
-SELECT product_id, 5  FROM products WHERE name = 'MacBook M3'         ON CONFLICT DO NOTHING;
+SELECT product_id, 5  FROM products WHERE LOWER(name) = LOWER('MacBook M3')       ON CONFLICT DO NOTHING;
 
 INSERT INTO inventory (product_id, quantity)
-SELECT product_id, 15 FROM products WHERE name = 'iPhone 15'          ON CONFLICT DO NOTHING;
+SELECT product_id, 15 FROM products WHERE LOWER(name) = LOWER('iPhone 15')         ON CONFLICT DO NOTHING;
 
 INSERT INTO inventory (product_id, quantity)
-SELECT product_id, 8  FROM products WHERE name = 'Dell XPS 15'        ON CONFLICT DO NOTHING;
+SELECT product_id, 8  FROM products WHERE LOWER(name) = LOWER('Dell XPS 15')        ON CONFLICT DO NOTHING;
 
 INSERT INTO inventory (product_id, quantity)
-SELECT product_id, 20 FROM products WHERE name = 'Samsung Galaxy S24' ON CONFLICT DO NOTHING;
+SELECT product_id, 20 FROM products WHERE LOWER(name) = LOWER('Samsung Galaxy S24') ON CONFLICT DO NOTHING;
 
 
 -- ----------------------------------------------------------------
@@ -783,7 +778,7 @@ INSERT INTO orders (user_id, address_id, total_amount)
 SELECT u.user_id, a.address_id, 2000.00
 FROM   users u
 JOIN   addresses a ON a.user_id = u.user_id AND a.is_default = 1
-WHERE  u.username = 'olena_b'
+WHERE  LOWER(u.username) = LOWER('olena_b')
   AND  NOT EXISTS (SELECT 1 FROM orders o2 WHERE o2.user_id = u.user_id AND o2.total_amount = 2000.00)
 LIMIT  1;
 
@@ -791,7 +786,7 @@ INSERT INTO orders (user_id, address_id, total_amount)
 SELECT u.user_id, a.address_id, 750.00
 FROM   users u
 JOIN   addresses a ON a.user_id = u.user_id AND a.is_default = 1
-WHERE  u.username = 'olena_b'
+WHERE  LOWER(u.username) = LOWER('olena_b')
   AND  NOT EXISTS (SELECT 1 FROM orders o2 WHERE o2.user_id = u.user_id AND o2.total_amount = 750.00)
 LIMIT  1;
 
@@ -799,7 +794,7 @@ INSERT INTO orders (user_id, address_id, total_amount)
 SELECT u.user_id, a.address_id, 1000.00
 FROM   users u
 JOIN   addresses a ON a.user_id = u.user_id AND a.is_default = 1
-WHERE  u.username = 'artem_zhuk'
+WHERE  LOWER(u.username) = LOWER('artem_zhuk')
   AND  NOT EXISTS (SELECT 1 FROM orders o2 WHERE o2.user_id = u.user_id AND o2.total_amount = 1000.00)
 LIMIT  1;
 
@@ -807,7 +802,7 @@ INSERT INTO orders (user_id, address_id, total_amount)
 SELECT u.user_id, a.address_id, 1600.00
 FROM   users u
 JOIN   addresses a ON a.user_id = u.user_id AND a.is_default = 1
-WHERE  u.username = 'artem_zhuk'
+WHERE  LOWER(u.username) = LOWER('artem_zhuk')
   AND  NOT EXISTS (SELECT 1 FROM orders o2 WHERE o2.user_id = u.user_id AND o2.total_amount = 1600.00)
 LIMIT  1;
 
@@ -817,52 +812,55 @@ LIMIT  1;
 -- ----------------------------------------------------------------
 -- Note: full_order_label is GENERATED, so I do not include it in the INSERT.
 -- PostgreSQL fills it automatically.
+-- status is not wrapped in LOWER() because the table has a CHECK constraint.
+-- PostgreSQL only allows exact values like 'Paid', 'Shipped' etc.
+-- So 'paid' or 'PAID' can never be in the database.
 INSERT INTO order_status_history (order_id, status, note)
 SELECT o.order_id, 'Paid', 'Payment confirmed via card'
 FROM   orders o JOIN users u ON o.user_id = u.user_id
-WHERE  u.username = 'olena_b' AND o.total_amount = 2000.00
+WHERE  LOWER(u.username) = LOWER('olena_b') AND o.total_amount = 2000.00
   AND  NOT EXISTS (SELECT 1 FROM order_status_history s WHERE s.order_id = o.order_id AND s.status = 'Paid');
 
 INSERT INTO order_status_history (order_id, status, note)
 SELECT o.order_id, 'Shipped', 'Handed to DHL'
 FROM   orders o JOIN users u ON o.user_id = u.user_id
-WHERE  u.username = 'olena_b' AND o.total_amount = 2000.00
+WHERE  LOWER(u.username) = LOWER('olena_b') AND o.total_amount = 2000.00
   AND  NOT EXISTS (SELECT 1 FROM order_status_history s WHERE s.order_id = o.order_id AND s.status = 'Shipped');
 
 INSERT INTO order_status_history (order_id, status, note)
 SELECT o.order_id, 'Paid', 'Payment via PayPal'
 FROM   orders o JOIN users u ON o.user_id = u.user_id
-WHERE  u.username = 'olena_b' AND o.total_amount = 750.00
+WHERE  LOWER(u.username) = LOWER('olena_b') AND o.total_amount = 750.00
   AND  NOT EXISTS (SELECT 1 FROM order_status_history s WHERE s.order_id = o.order_id AND s.status = 'Paid');
 
 INSERT INTO order_status_history (order_id, status, note)
 SELECT o.order_id, 'Delivered', 'Package collected by customer'
 FROM   orders o JOIN users u ON o.user_id = u.user_id
-WHERE  u.username = 'olena_b' AND o.total_amount = 750.00
+WHERE  LOWER(u.username) = LOWER('olena_b') AND o.total_amount = 750.00
   AND  NOT EXISTS (SELECT 1 FROM order_status_history s WHERE s.order_id = o.order_id AND s.status = 'Delivered');
 
 INSERT INTO order_status_history (order_id, status, note)
 SELECT o.order_id, 'Paid', 'Cash on delivery confirmed'
 FROM   orders o JOIN users u ON o.user_id = u.user_id
-WHERE  u.username = 'artem_zhuk' AND o.total_amount = 1000.00
+WHERE  LOWER(u.username) = LOWER('artem_zhuk') AND o.total_amount = 1000.00
   AND  NOT EXISTS (SELECT 1 FROM order_status_history s WHERE s.order_id = o.order_id AND s.status = 'Paid');
 
 INSERT INTO order_status_history (order_id, status, note)
 SELECT o.order_id, 'Delivered', 'Package arrived'
 FROM   orders o JOIN users u ON o.user_id = u.user_id
-WHERE  u.username = 'artem_zhuk' AND o.total_amount = 1000.00
+WHERE  LOWER(u.username) = LOWER('artem_zhuk') AND o.total_amount = 1000.00
   AND  NOT EXISTS (SELECT 1 FROM order_status_history s WHERE s.order_id = o.order_id AND s.status = 'Delivered');
 
 INSERT INTO order_status_history (order_id, status, note)
 SELECT o.order_id, 'Pending', 'Awaiting payment'
 FROM   orders o JOIN users u ON o.user_id = u.user_id
-WHERE  u.username = 'artem_zhuk' AND o.total_amount = 1600.00
+WHERE  LOWER(u.username) = LOWER('artem_zhuk') AND o.total_amount = 1600.00
   AND  NOT EXISTS (SELECT 1 FROM order_status_history s WHERE s.order_id = o.order_id AND s.status = 'Pending');
 
 INSERT INTO order_status_history (order_id, status, note)
 SELECT o.order_id, 'Processing', 'Payment received, preparing shipment'
 FROM   orders o JOIN users u ON o.user_id = u.user_id
-WHERE  u.username = 'artem_zhuk' AND o.total_amount = 1600.00
+WHERE  LOWER(u.username) = LOWER('artem_zhuk') AND o.total_amount = 1600.00
   AND  NOT EXISTS (SELECT 1 FROM order_status_history s WHERE s.order_id = o.order_id AND s.status = 'Processing');
 
 
@@ -874,65 +872,65 @@ WHERE  u.username = 'artem_zhuk' AND o.total_amount = 1600.00
 INSERT INTO order_items (order_id, product_id, quantity, unit_price)
 SELECT
     (SELECT o.order_id FROM orders o JOIN users u ON o.user_id = u.user_id
-     WHERE u.username = 'olena_b' AND o.total_amount = 2000.00 LIMIT 1),
-    (SELECT product_id FROM products WHERE name = 'MacBook M3'),
+     WHERE LOWER(u.username) = LOWER('olena_b') AND o.total_amount = 2000.00 LIMIT 1),
+    (SELECT product_id FROM products WHERE LOWER(name) = LOWER('MacBook M3')),
     1,
     (SELECT price FROM product_price_history
-     WHERE  product_id = (SELECT product_id FROM products WHERE name = 'MacBook M3')
+     WHERE  product_id = (SELECT product_id FROM products WHERE LOWER(name) = LOWER('MacBook M3'))
        AND  valid_to = '2099-12-31' LIMIT 1)
 WHERE NOT EXISTS (
     SELECT 1 FROM order_items oi
     WHERE oi.order_id   = (SELECT o.order_id FROM orders o JOIN users u ON o.user_id = u.user_id
-                           WHERE u.username = 'olena_b' AND o.total_amount = 2000.00 LIMIT 1)
-      AND oi.product_id = (SELECT product_id FROM products WHERE name = 'MacBook M3')
+                           WHERE LOWER(u.username) = LOWER('olena_b') AND o.total_amount = 2000.00 LIMIT 1)
+      AND oi.product_id = (SELECT product_id FROM products WHERE LOWER(name) = LOWER('MacBook M3'))
 );
 
 INSERT INTO order_items (order_id, product_id, quantity, unit_price)
 SELECT
     (SELECT o.order_id FROM orders o JOIN users u ON o.user_id = u.user_id
-     WHERE u.username = 'olena_b' AND o.total_amount = 750.00 LIMIT 1),
-    (SELECT product_id FROM products WHERE name = 'Samsung Galaxy S24'),
+     WHERE LOWER(u.username) = LOWER('olena_b') AND o.total_amount = 750.00 LIMIT 1),
+    (SELECT product_id FROM products WHERE LOWER(name) = LOWER('Samsung Galaxy S24')),
     1,
     (SELECT price FROM product_price_history
-     WHERE  product_id = (SELECT product_id FROM products WHERE name = 'Samsung Galaxy S24')
+     WHERE  product_id = (SELECT product_id FROM products WHERE LOWER(name) = LOWER('Samsung Galaxy S24'))
        AND  valid_to = '2099-12-31' LIMIT 1)
 WHERE NOT EXISTS (
     SELECT 1 FROM order_items oi
     WHERE oi.order_id   = (SELECT o.order_id FROM orders o JOIN users u ON o.user_id = u.user_id
-                           WHERE u.username = 'olena_b' AND o.total_amount = 750.00 LIMIT 1)
-      AND oi.product_id = (SELECT product_id FROM products WHERE name = 'Samsung Galaxy S24')
+                           WHERE LOWER(u.username) = LOWER('olena_b') AND o.total_amount = 750.00 LIMIT 1)
+      AND oi.product_id = (SELECT product_id FROM products WHERE LOWER(name) = LOWER('Samsung Galaxy S24'))
 );
 
 INSERT INTO order_items (order_id, product_id, quantity, unit_price)
 SELECT
     (SELECT o.order_id FROM orders o JOIN users u ON o.user_id = u.user_id
-     WHERE u.username = 'artem_zhuk' AND o.total_amount = 1000.00 LIMIT 1),
-    (SELECT product_id FROM products WHERE name = 'iPhone 15'),
+     WHERE LOWER(u.username) = LOWER('artem_zhuk') AND o.total_amount = 1000.00 LIMIT 1),
+    (SELECT product_id FROM products WHERE LOWER(name) = LOWER('iPhone 15')),
     1,
     (SELECT price FROM product_price_history
-     WHERE  product_id = (SELECT product_id FROM products WHERE name = 'iPhone 15')
+     WHERE  product_id = (SELECT product_id FROM products WHERE LOWER(name) = LOWER('iPhone 15'))
        AND  valid_to = '2099-12-31' LIMIT 1)
 WHERE NOT EXISTS (
     SELECT 1 FROM order_items oi
     WHERE oi.order_id   = (SELECT o.order_id FROM orders o JOIN users u ON o.user_id = u.user_id
-                           WHERE u.username = 'artem_zhuk' AND o.total_amount = 1000.00 LIMIT 1)
-      AND oi.product_id = (SELECT product_id FROM products WHERE name = 'iPhone 15')
+                           WHERE LOWER(u.username) = LOWER('artem_zhuk') AND o.total_amount = 1000.00 LIMIT 1)
+      AND oi.product_id = (SELECT product_id FROM products WHERE LOWER(name) = LOWER('iPhone 15'))
 );
 
 INSERT INTO order_items (order_id, product_id, quantity, unit_price)
 SELECT
     (SELECT o.order_id FROM orders o JOIN users u ON o.user_id = u.user_id
-     WHERE u.username = 'artem_zhuk' AND o.total_amount = 1600.00 LIMIT 1),
-    (SELECT product_id FROM products WHERE name = 'Dell XPS 15'),
+     WHERE LOWER(u.username) = LOWER('artem_zhuk') AND o.total_amount = 1600.00 LIMIT 1),
+    (SELECT product_id FROM products WHERE LOWER(name) = LOWER('Dell XPS 15')),
     1,
     (SELECT price FROM product_price_history
-     WHERE  product_id = (SELECT product_id FROM products WHERE name = 'Dell XPS 15')
+     WHERE  product_id = (SELECT product_id FROM products WHERE LOWER(name) = LOWER('Dell XPS 15'))
        AND  valid_to = '2099-12-31' LIMIT 1)
 WHERE NOT EXISTS (
     SELECT 1 FROM order_items oi
     WHERE oi.order_id   = (SELECT o.order_id FROM orders o JOIN users u ON o.user_id = u.user_id
-                           WHERE u.username = 'artem_zhuk' AND o.total_amount = 1600.00 LIMIT 1)
-      AND oi.product_id = (SELECT product_id FROM products WHERE name = 'Dell XPS 15')
+                           WHERE LOWER(u.username) = LOWER('artem_zhuk') AND o.total_amount = 1600.00 LIMIT 1)
+      AND oi.product_id = (SELECT product_id FROM products WHERE LOWER(name) = LOWER('Dell XPS 15'))
 );
 
 
@@ -943,19 +941,19 @@ WHERE NOT EXISTS (
 INSERT INTO payments (order_id, amount, method, status, paid_at)
 SELECT o.order_id, o.total_amount, 'Card', 'Success', CURRENT_TIMESTAMP
 FROM   orders o JOIN users u ON o.user_id = u.user_id
-WHERE  u.username = 'olena_b' AND o.total_amount = 2000.00
+WHERE  LOWER(u.username) = LOWER('olena_b') AND o.total_amount = 2000.00
 ON CONFLICT DO NOTHING;
 
 INSERT INTO payments (order_id, amount, method, status, paid_at)
 SELECT o.order_id, o.total_amount, 'PayPal', 'Success', CURRENT_TIMESTAMP
 FROM   orders o JOIN users u ON o.user_id = u.user_id
-WHERE  u.username = 'olena_b' AND o.total_amount = 750.00
+WHERE  LOWER(u.username) = LOWER('olena_b') AND o.total_amount = 750.00
 ON CONFLICT DO NOTHING;
 
 INSERT INTO payments (order_id, amount, method, status, paid_at)
 SELECT o.order_id, o.total_amount, 'Cash', 'Success', CURRENT_TIMESTAMP
 FROM   orders o JOIN users u ON o.user_id = u.user_id
-WHERE  u.username = 'artem_zhuk' AND o.total_amount = 1000.00
+WHERE  LOWER(u.username) = LOWER('artem_zhuk') AND o.total_amount = 1000.00
 ON CONFLICT DO NOTHING;
 
 -- paid_at is NULL here because payment has not been made yet (status = Pending).
@@ -963,7 +961,7 @@ ON CONFLICT DO NOTHING;
 INSERT INTO payments (order_id, amount, method, status, paid_at)
 SELECT o.order_id, o.total_amount, 'Bank Transfer', 'Pending', NULL
 FROM   orders o JOIN users u ON o.user_id = u.user_id
-WHERE  u.username = 'artem_zhuk' AND o.total_amount = 1600.00
+WHERE  LOWER(u.username) = LOWER('artem_zhuk') AND o.total_amount = 1600.00
 ON CONFLICT DO NOTHING;
 
 
@@ -979,7 +977,7 @@ SELECT o.order_id,
        CURRENT_DATE + INTERVAL '7 days',
        NULL
 FROM   orders o JOIN users u ON o.user_id = u.user_id
-WHERE  u.username = 'olena_b' AND o.total_amount = 2000.00
+WHERE  LOWER(u.username) = LOWER('olena_b') AND o.total_amount = 2000.00
 ON CONFLICT DO NOTHING;
 
 INSERT INTO delivery (order_id, tracking_number, carrier, estimated_delivery, actual_delivery)
@@ -989,7 +987,7 @@ SELECT o.order_id,
        CURRENT_DATE + INTERVAL '3 days',
        CURRENT_DATE - INTERVAL '1 day'
 FROM   orders o JOIN users u ON o.user_id = u.user_id
-WHERE  u.username = 'olena_b' AND o.total_amount = 750.00
+WHERE  LOWER(u.username) = LOWER('olena_b') AND o.total_amount = 750.00
 ON CONFLICT DO NOTHING;
 
 INSERT INTO delivery (order_id, tracking_number, carrier, estimated_delivery, actual_delivery)
@@ -999,7 +997,7 @@ SELECT o.order_id,
        CURRENT_DATE + INTERVAL '5 days',
        CURRENT_DATE
 FROM   orders o JOIN users u ON o.user_id = u.user_id
-WHERE  u.username = 'artem_zhuk' AND o.total_amount = 1000.00
+WHERE  LOWER(u.username) = LOWER('artem_zhuk') AND o.total_amount = 1000.00
 ON CONFLICT DO NOTHING;
 
 INSERT INTO delivery (order_id, tracking_number, carrier, estimated_delivery, actual_delivery)
@@ -1009,7 +1007,7 @@ SELECT o.order_id,
        CURRENT_DATE + INTERVAL '10 days',
        NULL
 FROM   orders o JOIN users u ON o.user_id = u.user_id
-WHERE  u.username = 'artem_zhuk' AND o.total_amount = 1600.00
+WHERE  LOWER(u.username) = LOWER('artem_zhuk') AND o.total_amount = 1600.00
 ON CONFLICT DO NOTHING;
 
 
@@ -1031,15 +1029,15 @@ ON CONFLICT DO NOTHING;
 INSERT INTO order_discounts (order_id, discount_id)
 SELECT
     (SELECT o.order_id FROM orders o JOIN users u ON o.user_id = u.user_id
-     WHERE u.username = 'olena_b' AND o.total_amount = 2000.00 LIMIT 1),
-    (SELECT discount_id FROM discounts WHERE code = 'WELCOME10')
+     WHERE LOWER(u.username) = LOWER('olena_b') AND o.total_amount = 2000.00 LIMIT 1),
+    (SELECT discount_id FROM discounts WHERE LOWER(code) = LOWER('WELCOME10'))
 ON CONFLICT DO NOTHING;
 
 INSERT INTO order_discounts (order_id, discount_id)
 SELECT
     (SELECT o.order_id FROM orders o JOIN users u ON o.user_id = u.user_id
-     WHERE u.username = 'artem_zhuk' AND o.total_amount = 1000.00 LIMIT 1),
-    (SELECT discount_id FROM discounts WHERE code = 'SAVE50')
+     WHERE LOWER(u.username) = LOWER('artem_zhuk') AND o.total_amount = 1000.00 LIMIT 1),
+    (SELECT discount_id FROM discounts WHERE LOWER(code) = LOWER('SAVE50'))
 ON CONFLICT DO NOTHING;
 
 
@@ -1050,90 +1048,90 @@ ON CONFLICT DO NOTHING;
 -- Each product is reviewed by two different buyers.
 INSERT INTO reviews (product_id, buyer_id, rating, comment)
 SELECT
-    (SELECT product_id FROM products WHERE name = 'MacBook M3'),
-    (SELECT user_id    FROM users    WHERE username = 'olena_b'),
+    (SELECT product_id FROM products WHERE LOWER(name) = LOWER('MacBook M3')),
+    (SELECT user_id    FROM users    WHERE LOWER(username) = LOWER('olena_b')),
     5, 'Very good laptop. Works fast. Happy with it.'
 WHERE NOT EXISTS (
     SELECT 1 FROM reviews
-    WHERE product_id = (SELECT product_id FROM products WHERE name = 'MacBook M3')
-      AND buyer_id   = (SELECT user_id    FROM users    WHERE username = 'olena_b')
+    WHERE product_id = (SELECT product_id FROM products WHERE LOWER(name) = LOWER('MacBook M3'))
+      AND buyer_id   = (SELECT user_id    FROM users    WHERE LOWER(username) = LOWER('olena_b'))
 );
 
 INSERT INTO reviews (product_id, buyer_id, rating, comment)
 SELECT
-    (SELECT product_id FROM products WHERE name = 'MacBook M3'),
-    (SELECT user_id    FROM users    WHERE username = 'sofia_m'),
+    (SELECT product_id FROM products WHERE LOWER(name) = LOWER('MacBook M3')),
+    (SELECT user_id    FROM users    WHERE LOWER(username) = LOWER('sofia_m')),
     4, 'Great performance. A bit expensive but worth it.'
 WHERE NOT EXISTS (
     SELECT 1 FROM reviews
-    WHERE product_id = (SELECT product_id FROM products WHERE name = 'MacBook M3')
-      AND buyer_id   = (SELECT user_id    FROM users    WHERE username = 'sofia_m')
+    WHERE product_id = (SELECT product_id FROM products WHERE LOWER(name) = LOWER('MacBook M3'))
+      AND buyer_id   = (SELECT user_id    FROM users    WHERE LOWER(username) = LOWER('sofia_m'))
 );
 
 INSERT INTO reviews (product_id, buyer_id, rating, comment)
 SELECT
-    (SELECT product_id FROM products WHERE name = 'iPhone 15'),
-    (SELECT user_id    FROM users    WHERE username = 'artem_zhuk'),
+    (SELECT product_id FROM products WHERE LOWER(name) = LOWER('iPhone 15')),
+    (SELECT user_id    FROM users    WHERE LOWER(username) = LOWER('artem_zhuk')),
     4, 'Good phone. Camera is nice. Price is ok.'
 WHERE NOT EXISTS (
     SELECT 1 FROM reviews
-    WHERE product_id = (SELECT product_id FROM products WHERE name = 'iPhone 15')
-      AND buyer_id   = (SELECT user_id    FROM users    WHERE username = 'artem_zhuk')
+    WHERE product_id = (SELECT product_id FROM products WHERE LOWER(name) = LOWER('iPhone 15'))
+      AND buyer_id   = (SELECT user_id    FROM users    WHERE LOWER(username) = LOWER('artem_zhuk'))
 );
 
 INSERT INTO reviews (product_id, buyer_id, rating, comment)
 SELECT
-    (SELECT product_id FROM products WHERE name = 'iPhone 15'),
-    (SELECT user_id    FROM users    WHERE username = 'mykola_k'),
+    (SELECT product_id FROM products WHERE LOWER(name) = LOWER('iPhone 15')),
+    (SELECT user_id    FROM users    WHERE LOWER(username) = LOWER('mykola_k')),
     3, 'Battery life could be better.'
 WHERE NOT EXISTS (
     SELECT 1 FROM reviews
-    WHERE product_id = (SELECT product_id FROM products WHERE name = 'iPhone 15')
-      AND buyer_id   = (SELECT user_id    FROM users    WHERE username = 'mykola_k')
+    WHERE product_id = (SELECT product_id FROM products WHERE LOWER(name) = LOWER('iPhone 15'))
+      AND buyer_id   = (SELECT user_id    FROM users    WHERE LOWER(username) = LOWER('mykola_k'))
 );
 
 INSERT INTO reviews (product_id, buyer_id, rating, comment)
 SELECT
-    (SELECT product_id FROM products WHERE name = 'Dell XPS 15'),
-    (SELECT user_id    FROM users    WHERE username = 'olena_b'),
+    (SELECT product_id FROM products WHERE LOWER(name) = LOWER('Dell XPS 15')),
+    (SELECT user_id    FROM users    WHERE LOWER(username) = LOWER('olena_b')),
     5, 'Perfect for work. Screen quality is excellent.'
 WHERE NOT EXISTS (
     SELECT 1 FROM reviews
-    WHERE product_id = (SELECT product_id FROM products WHERE name = 'Dell XPS 15')
-      AND buyer_id   = (SELECT user_id    FROM users    WHERE username = 'olena_b')
+    WHERE product_id = (SELECT product_id FROM products WHERE LOWER(name) = LOWER('Dell XPS 15'))
+      AND buyer_id   = (SELECT user_id    FROM users    WHERE LOWER(username) = LOWER('olena_b'))
 );
 
 INSERT INTO reviews (product_id, buyer_id, rating, comment)
 SELECT
-    (SELECT product_id FROM products WHERE name = 'Dell XPS 15'),
-    (SELECT user_id    FROM users    WHERE username = 'sofia_m'),
+    (SELECT product_id FROM products WHERE LOWER(name) = LOWER('Dell XPS 15')),
+    (SELECT user_id    FROM users    WHERE LOWER(username) = LOWER('sofia_m')),
     4, 'Solid build quality. Fan noise is a minor issue.'
 WHERE NOT EXISTS (
     SELECT 1 FROM reviews
-    WHERE product_id = (SELECT product_id FROM products WHERE name = 'Dell XPS 15')
-      AND buyer_id   = (SELECT user_id    FROM users    WHERE username = 'sofia_m')
+    WHERE product_id = (SELECT product_id FROM products WHERE LOWER(name) = LOWER('Dell XPS 15'))
+      AND buyer_id   = (SELECT user_id    FROM users    WHERE LOWER(username) = LOWER('sofia_m'))
 );
 
 INSERT INTO reviews (product_id, buyer_id, rating, comment)
 SELECT
-    (SELECT product_id FROM products WHERE name = 'Samsung Galaxy S24'),
-    (SELECT user_id    FROM users    WHERE username = 'artem_zhuk'),
+    (SELECT product_id FROM products WHERE LOWER(name) = LOWER('Samsung Galaxy S24')),
+    (SELECT user_id    FROM users    WHERE LOWER(username) = LOWER('artem_zhuk')),
     5, 'Amazing display and camera. Very happy.'
 WHERE NOT EXISTS (
     SELECT 1 FROM reviews
-    WHERE product_id = (SELECT product_id FROM products WHERE name = 'Samsung Galaxy S24')
-      AND buyer_id   = (SELECT user_id    FROM users    WHERE username = 'artem_zhuk')
+    WHERE product_id = (SELECT product_id FROM products WHERE LOWER(name) = LOWER('Samsung Galaxy S24'))
+      AND buyer_id   = (SELECT user_id    FROM users    WHERE LOWER(username) = LOWER('artem_zhuk'))
 );
 
 INSERT INTO reviews (product_id, buyer_id, rating, comment)
 SELECT
-    (SELECT product_id FROM products WHERE name = 'Samsung Galaxy S24'),
-    (SELECT user_id    FROM users    WHERE username = 'olena_b'),
+    (SELECT product_id FROM products WHERE LOWER(name) = LOWER('Samsung Galaxy S24')),
+    (SELECT user_id    FROM users    WHERE LOWER(username) = LOWER('olena_b')),
     4, 'Good Android phone. Prefer iOS but solid device.'
 WHERE NOT EXISTS (
     SELECT 1 FROM reviews
-    WHERE product_id = (SELECT product_id FROM products WHERE name = 'Samsung Galaxy S24')
-      AND buyer_id   = (SELECT user_id    FROM users    WHERE username = 'olena_b')
+    WHERE product_id = (SELECT product_id FROM products WHERE LOWER(name) = LOWER('Samsung Galaxy S24'))
+      AND buyer_id   = (SELECT user_id    FROM users    WHERE LOWER(username) = LOWER('olena_b'))
 );
 
 
