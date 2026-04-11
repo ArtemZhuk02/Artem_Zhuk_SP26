@@ -1,0 +1,372 @@
+SQL_DDL_Func_Artem_Zhuk_HW — Task 6 Answers
+Author: Artem Zhuk
+============================================================
+
+
+QUESTION 1: What do the following functions do?
+-------------------------------------------------------------
+
+film_in_stock(p_film_id, p_store_id)
+  Language: SQL
+  Runs this query:
+    SELECT inventory_id FROM inventory
+    WHERE film_id = p_film_id
+      AND store_id = p_store_id
+      AND inventory_in_stock(inventory_id);
+  Returns a SETOF integer — the inventory_ids of copies that
+  are available right now for a given film in a given store.
+  The OUT parameter p_film_count holds the count as well.
+
+film_not_in_stock(p_film_id, p_store_id)
+  Language: SQL
+  Same query as film_in_stock but with NOT in front of
+  inventory_in_stock(). Returns inventory_ids of copies that
+  are currently rented out and not yet returned.
+
+inventory_in_stock(p_inventory_id)
+  Language: PL/pgSQL, returns BOOLEAN
+  Step by step:
+  1. Count all rental rows for this id -> v_rentals.
+  2. If v_rentals = 0 -> return TRUE (never rented = in stock).
+  3. Count rental rows where return_date IS NULL -> v_out.
+  4. If v_out > 0 -> return FALSE (still with a customer).
+  5. Otherwise -> return TRUE (all copies were returned).
+
+get_customer_balance(p_customer_id, p_effective_date)
+  Language: PL/pgSQL, returns NUMERIC
+  Calculates how much a customer owes:
+  1. v_rentfees: SUM of rental_rate for all rentals on or
+     before p_effective_date.
+  2. v_overfees: For each late return, $1 per overdue day.
+     "Late" means the rental went past rental_duration days.
+  3. v_payments: SUM of all payments on or before that date.
+  Returns: v_rentfees + v_overfees - v_payments.
+  NOTE: business rule #3 (charge replacement_cost if overdue
+  by more than rental_duration * 2) is described in the code
+  comments but NOT implemented. See Question 5.
+
+inventory_held_by_customer(p_inventory_id)
+  Language: PL/pgSQL, returns INTEGER
+  Runs:
+    SELECT customer_id INTO v_customer_id
+    FROM rental
+    WHERE return_date IS NULL
+      AND inventory_id = p_inventory_id;
+  Returns the customer_id of whoever has this copy right now
+  (open rental with no return_date yet).
+  Returns NULL if nobody has it.
+  NOTE: returning NULL can cause problems in application code
+  that expects a number. Callers must always check for NULL.
+  NOTE on redundancy: the same result can be got with a simple
+  JOIN between rental and customer tables without calling a
+  stored procedure for every row. This makes the function a
+  candidate for removal (see Question 3).
+
+rewards_report(min_monthly_purchases, min_dollar_amount_purchased)
+  Language: PL/pgSQL, SECURITY DEFINER, returns SETOF customer
+  Finds customers who in a specific past month made:
+  - at least min_monthly_purchases rentals
+  - at least min_dollar_amount_purchased dollars in payments
+  Builds the INSERT query as a text string (tmpSQL) and runs
+  it with EXECUTE. See Question 8 for more on tmpSQL.
+
+last_day(timestamp with time zone)
+  Language: SQL, IMMUTABLE STRICT
+  Returns the last calendar day of the month for the given
+  timestamp. This function is not native to PostgreSQL — it
+  comes from Oracle and was added here for compatibility.
+  It is useful for monthly financial reports.
+  Logic: if month = 12, add 1 year + set month to 01 then
+  subtract 1 day -> Dec 31. Otherwise add 1 to month, set
+  day to 01, subtract 1 day -> last day of any other month.
+
+
+QUESTION 2: Why does rewards_report return 0 rows? Fix it.
+-------------------------------------------------------------
+
+THE BUG:
+  The function calculates last_month_start like this:
+    CURRENT_DATE - '3 month'::interval
+  Today (April 2026) that gives January 2026.
+  All dvdrental payments are from 2017.
+  The date range never matches -> 0 rows.
+
+  Also HAVING uses > (strictly greater than):
+    HAVING SUM(p.amount) > min_dollar_amount_purchased
+       AND COUNT(customer_id) > min_monthly_purchases
+  The task says "at least", so it should be >= in both places.
+
+THE FIX:
+  Use the latest payment month that actually exists in the DB:
+    SELECT DATE_TRUNC('month', MAX(payment_date))
+    INTO last_month_start FROM public.payment;
+  This way the function always works with real data, not with
+  today's date. Also change > to >= in the HAVING clause.
+
+  We also rewrite the INSERT without dynamic SQL (EXECUTE).
+  See Question 8 for why that is better.
+
+CORRECTED FUNCTION:
+
+CREATE OR REPLACE FUNCTION public.rewards_report(
+    min_monthly_purchases INTEGER,
+    min_dollar_amount_purchased NUMERIC
+)
+RETURNS SETOF public.customer
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $_$
+DECLARE
+    last_month_start DATE;
+    last_month_end   DATE;
+    rr               RECORD;
+BEGIN
+    IF min_monthly_purchases = 0 THEN
+        RAISE EXCEPTION 'Minimum monthly purchases must be > 0';
+    END IF;
+    IF min_dollar_amount_purchased = 0.00 THEN
+        RAISE EXCEPTION 'Minimum monthly dollar amount must be > $0.00';
+    END IF;
+
+    -- FIX: use the latest payment month that exists in the DB
+    SELECT DATE_TRUNC('month', MAX(payment_date))::DATE
+    INTO last_month_start
+    FROM public.payment;
+
+    last_month_end := (last_month_start + INTERVAL '1 month'
+                       - INTERVAL '1 day')::DATE;
+
+    CREATE TEMPORARY TABLE IF NOT EXISTS tmpCustomer (
+        customer_id INTEGER NOT NULL PRIMARY KEY
+    );
+    TRUNCATE tmpCustomer;
+
+    -- FIX: plain INSERT instead of dynamic SQL — safer, no injection risk
+    -- FIX: >= instead of > so "at least" works correctly
+    INSERT INTO tmpCustomer (customer_id)
+    SELECT p.customer_id
+    FROM public.payment AS p
+    WHERE DATE(p.payment_date) BETWEEN last_month_start AND last_month_end
+    GROUP BY p.customer_id
+    HAVING SUM(p.amount) >= min_dollar_amount_purchased
+       AND COUNT(p.customer_id) >= min_monthly_purchases;
+
+    FOR rr IN
+        SELECT c.*
+        FROM public.tmpCustomer t
+        JOIN public.customer c ON t.customer_id = c.customer_id
+    LOOP
+        RETURN NEXT rr;
+    END LOOP;
+
+    DROP TABLE IF EXISTS tmpCustomer;
+    RETURN;
+END
+$_$;
+
+-- Test with actual dvdrental data:
+-- SELECT * FROM public.rewards_report(1, 0.01);
+
+
+QUESTION 3: Which function can be removed?
+-------------------------------------------------------------
+
+film_not_in_stock can be removed.
+
+Reason:
+  film_not_in_stock is the direct logical opposite of
+  film_in_stock. It uses the exact same query but adds NOT
+  in front of inventory_in_stock(). It adds no new logic.
+  Any caller can get the same result by querying inventory
+  directly and excluding what film_in_stock returns.
+
+  The function is not wrong to keep, but it is redundant.
+  If the team wants fewer objects to maintain, this is the
+  one to remove.
+
+
+QUESTION 4: Which functions violate best practices?
+-------------------------------------------------------------
+
+1. rewards_report
+   - Uses dynamic SQL (EXECUTE tmpSQL) for a query that does
+     not need to be dynamic. Only the values change, not the
+     structure. This is harder to debug and is a SQL injection
+     risk. See Question 8.
+   - Calculates last_month_start from CURRENT_DATE. The DB
+     data is from 2017, so the function always returns 0 rows.
+   - Uses > instead of >= in HAVING, which does not match the
+     "at least" requirement in the description.
+   - Creates TEMPORARY TABLE without IF NOT EXISTS. Running
+     it twice in one session fails with "table already exists".
+
+2. get_customer_balance
+   - Describes business rule #3 in a comment but does NOT
+     implement it. Always charges $1/day even for very late
+     returns. See Question 5.
+   - v_overfees is declared as INTEGER. Decimal days are
+     truncated: 1.9 days late counts as 1 day. This slightly
+     under-charges customers.
+
+3. last_day
+   - Uses explicit pg_catalog.|| operator syntax. This is
+     unusual and hard to read. A cleaner version is:
+       (DATE_TRUNC('month', $1) + INTERVAL '1 month'
+        - INTERVAL '1 day')::date
+
+
+QUESTION 5: Fix get_customer_balance using business rule #3
+-------------------------------------------------------------
+
+Business rule #3 from the code comments:
+  "IF A FILM IS MORE THAN rental_duration * 2 OVERDUE,
+   CHARGE THE REPLACEMENT_COST."
+
+The current code always charges $1/day and never checks the
+rental_duration * 2 threshold.
+
+Two more issues fixed here:
+  - v_overfees was INTEGER so decimal days got cut off.
+    Fixed by using NUMERIC and FLOOR().
+  - Added return_date IS NOT NULL to skip open rentals.
+    Overdue days can only be calculated for returned films.
+
+CORRECTED v_overfees block:
+
+SELECT COALESCE(SUM(
+    CASE
+        -- Rule 3: overdue by more than rental_duration * 2 days
+        -- -> charge the full replacement_cost instead of daily fee
+        WHEN (rental.return_date - rental.rental_date)
+             > (film.rental_duration * 2 * INTERVAL '1 day')
+        THEN film.replacement_cost
+
+        -- Rule 2: normal overdue -> $1 per overdue day
+        WHEN (rental.return_date - rental.rental_date)
+             > (film.rental_duration * INTERVAL '1 day')
+        THEN FLOOR(
+                EXTRACT(epoch FROM (
+                    (rental.return_date - rental.rental_date)
+                    - (film.rental_duration * INTERVAL '1 day')
+                )) / 86400
+             )::NUMERIC
+
+        ELSE 0
+    END
+), 0)
+INTO v_overfees
+FROM public.rental
+JOIN public.inventory ON public.inventory.inventory_id = rental.inventory_id
+JOIN public.film      ON public.film.film_id = public.inventory.film_id
+WHERE rental.rental_date   <= p_effective_date
+  AND rental.customer_id    = p_customer_id
+  AND rental.return_date IS NOT NULL;
+-- return_date IS NOT NULL because we can only calculate
+-- overdue days for films that were actually returned.
+
+
+QUESTION 6: How do group_concat and _group_concat work?
+-------------------------------------------------------------
+
+_group_concat(text, text) — internal state function, IMMUTABLE:
+  Takes two text arguments ($1 = accumulated text, $2 = new value).
+  The underscore _ in the name is a naming convention. It shows
+  this is an internal function — not meant to be called directly
+  by users. It is the "state transition function" used by the
+  aggregate below.
+  Returns:
+  - $1 if $2 is NULL (skip NULL values)
+  - $2 if $1 is NULL (this is the first value in the group)
+  - $1 || ', ' || $2 otherwise (join the two with ", ")
+
+group_concat(text) — AGGREGATE (the user-facing function):
+  SFUNC = _group_concat (the helper above)
+  STYPE = text
+  For each row in a group it calls _group_concat to append
+  the new text to the running result, using ", " as separator.
+  Works like MySQL's GROUP_CONCAT or STRING_AGG in modern
+  PostgreSQL (added in version 9.0).
+
+Where they are used:
+  In the actor_info VIEW:
+    group_concat(DISTINCT (c.name || ': ' || film_titles))
+  This builds one comma-separated string for each actor, like:
+  "Action: Film1, Comedy: Film2, Drama: Film3"
+  Without this aggregate, each film would be a separate row.
+
+
+QUESTION 7: What does last_updated() do? Where is it used?
+-------------------------------------------------------------
+
+last_updated() is a TRIGGER FUNCTION, not a regular function.
+  Code:
+    NEW.last_update = CURRENT_TIMESTAMP;
+    RETURN NEW;
+  It sets the last_update column of the row being changed to
+  the current timestamp, then returns the changed row so the
+  trigger can finish.
+
+  Without this function, every query that changes a row would
+  need to include: last_update = NOW() manually. The trigger
+  handles this automatically for all tables listed below.
+
+Where it is used (BEFORE INSERT OR UPDATE trigger on):
+  actor, address, category, city, country, customer,
+  film, film_actor, film_category, inventory, language,
+  rental, staff, store.
+
+
+QUESTION 8: What is tmpSQL for? Can it be rewritten?
+-------------------------------------------------------------
+
+tmpSQL stores a SQL query string built by joining date values
+and numeric parameters into text. Then EXECUTE runs that text.
+
+Why dynamic SQL was used (original reason):
+  The author put date literals directly into the query text.
+  This was a common pattern in older PostgreSQL (before 9.0)
+  when using EXECUTE with USING for parameters was less known.
+
+Can it be rewritten without EXECUTE?
+  YES. Use a plain INSERT with WHERE:
+
+    INSERT INTO tmpCustomer (customer_id)
+    SELECT p.customer_id
+    FROM public.payment AS p
+    WHERE DATE(p.payment_date) BETWEEN last_month_start
+                                   AND last_month_end
+    GROUP BY p.customer_id
+    HAVING SUM(p.amount) >= min_dollar_amount_purchased
+       AND COUNT(p.customer_id) >= min_monthly_purchases;
+
+  This is better for three reasons:
+  1. Safety: no SQL injection risk. Values never become part
+     of the SQL text string.
+  2. Performance: the query plan is created once and can be
+     cached by Postgres. Dynamic SQL with EXECUTE must be
+     planned again every time it runs.
+  3. Readability: easier to read, test, and fix.
+
+  EXECUTE is only needed when table names or column names
+  change at runtime. Here only the values change, so a plain
+  query is always the right choice.
+
+
+QUESTION 9: Can any function produce incorrect results?
+-------------------------------------------------------------
+
+YES — get_customer_balance.
+
+Problem 1 (main logic bug):
+  Business rule #3: if a film is overdue by more than
+  rental_duration * 2 days, charge replacement_cost instead
+  of the daily fee. The function never checks this threshold.
+  It always charges $1/day.
+  Example: rental_duration = 3, film returned 100 days late.
+  Function charges $97. Correct charge is replacement_cost
+  (e.g. $19.99). The function OVERCHARGES in this case.
+
+Problem 2 (data type bug):
+  v_overfees is declared as INTEGER. Decimal days are cut.
+  A rental returned 1.9 days late counts as 1 day overdue.
+  This slightly UNDER-CHARGES in some edge cases.
