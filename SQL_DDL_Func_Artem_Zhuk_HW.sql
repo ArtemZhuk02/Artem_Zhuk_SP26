@@ -102,7 +102,8 @@ ORDER BY SUM(p.amount) DESC;
 -- Logic:
 -- First, the function checks if the year and quarter are valid.
 -- If they are wrong, it stops and shows an error message.
--- If they are correct, it calculates the total revenue for each category.
+-- I removed STRICT so the function can handle NULLs. If a parameter 
+-- is missing, the validator will run and show a custom error message.
 
 -- 1. Helper function for validation (PL/pgSQL)
 CREATE OR REPLACE FUNCTION core.validate_revenue_params(i_year INT, i_quarter INT)
@@ -123,7 +124,6 @@ RETURNS TABLE (
 ) 
 LANGUAGE sql 
 STABLE -- Optimization: same result for same inputs
-STRICT -- Returns NULL automatically if any input is NULL
 AS $$
     -- Step 1: Call the validator. If it fails, the function stops here.
     SELECT core.validate_revenue_params(i_year, i_quarter);
