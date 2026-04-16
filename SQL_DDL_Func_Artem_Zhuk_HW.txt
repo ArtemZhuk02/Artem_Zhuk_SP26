@@ -57,10 +57,6 @@ inventory_held_by_customer(p_inventory_id)
   Returns NULL if nobody has it.
   NOTE: returning NULL can cause problems in application code
   that expects a number. Callers must always check for NULL.
-  NOTE on redundancy: the same result can be got with a simple
-  JOIN between rental and customer tables without calling a
-  stored procedure for every row. This makes the function a
-  candidate for removal (see Question 3).
 
 rewards_report(min_monthly_purchases, min_dollar_amount_purchased)
   Language: PL/pgSQL, SECURITY DEFINER, returns SETOF customer
@@ -73,8 +69,7 @@ rewards_report(min_monthly_purchases, min_dollar_amount_purchased)
 last_day(timestamp with time zone)
   Language: SQL, IMMUTABLE STRICT
   Returns the last calendar day of the month for the given
-  timestamp. This function is not native to PostgreSQL — it
-  comes from Oracle and was added here for compatibility.
+  timestamp. This function is not native to PostgreSQL.
   It is useful for monthly financial reports.
   Logic: if month = 12, add 1 year + set month to 01 then
   subtract 1 day -> Dec 31. Otherwise add 1 to month, set
@@ -91,17 +86,20 @@ THE BUG:
   All dvdrental payments are from 2017.
   The date range never matches -> 0 rows.
 
-  Also HAVING uses > (strictly greater than):
+  Also HAVING uses > (strictly greater than) in the original:
     HAVING SUM(p.amount) > min_dollar_amount_purchased
-       AND COUNT(customer_id) > min_monthly_purchases
-  The task says "at least", so it should be >= in both places.
+        AND COUNT(p.customer_id) > min_monthly_purchases
+  The task says "at least", so it must be >= in both places.
 
 THE FIX:
-  Use the latest payment month that actually exists in the DB:
-    SELECT DATE_TRUNC('month', MAX(payment_date))
-    INTO last_month_start FROM public.payment;
-  This way the function always works with real data, not with
-  today's date. Also change > to >= in the HAVING clause.
+  Add an optional input parameter p_report_date DATE DEFAULT NULL.
+  When the caller provides a date, use that month.
+  When the caller passes nothing, fall back to the latest
+  payment month that exists in the database.
+  This way the business can check rewards for any past period,
+  not just "last month from today".
+
+  Also change > to >= in the HAVING clause so "at least" works.
 
   We also rewrite the INSERT without dynamic SQL (EXECUTE).
   See Question 8 for why that is better.
@@ -110,7 +108,8 @@ CORRECTED FUNCTION:
 
 CREATE OR REPLACE FUNCTION public.rewards_report(
     min_monthly_purchases INTEGER,
-    min_dollar_amount_purchased NUMERIC
+    min_dollar_amount_purchased NUMERIC,
+    p_report_date DATE DEFAULT NULL
 )
 RETURNS SETOF public.customer
 LANGUAGE plpgsql
@@ -128,10 +127,15 @@ BEGIN
         RAISE EXCEPTION 'Minimum monthly dollar amount must be > $0.00';
     END IF;
 
-    -- FIX: use the latest payment month that exists in the DB
-    SELECT DATE_TRUNC('month', MAX(payment_date))::DATE
-    INTO last_month_start
-    FROM public.payment;
+    -- FIX: use the date the caller provides, or fall back to
+    -- the latest payment month that exists in the database.
+    IF p_report_date IS NOT NULL THEN
+        last_month_start := DATE_TRUNC('month', p_report_date)::DATE;
+    ELSE
+        SELECT DATE_TRUNC('month', MAX(payment_date))::DATE
+        INTO last_month_start
+        FROM public.payment;
+    END IF;
 
     last_month_end := (last_month_start + INTERVAL '1 month'
                        - INTERVAL '1 day')::DATE;
@@ -164,8 +168,11 @@ BEGIN
 END
 $_$;
 
--- Test with actual dvdrental data:
+-- Test with actual dvdrental data (uses latest month in DB):
 -- SELECT * FROM public.rewards_report(1, 0.01);
+
+-- Test for a specific historical month:
+-- SELECT * FROM public.rewards_report(1, 0.01, '2017-03-01');
 
 
 QUESTION 3: Which function can be removed?
@@ -326,6 +333,39 @@ Why dynamic SQL was used (original reason):
   The author put date literals directly into the query text.
   This was a common pattern in older PostgreSQL (before 9.0)
   when using EXECUTE with USING for parameters was less known.
+
+Business requirement: checking rewards for previous periods.
+  The mentor's question: "what if business want to check rewards
+  for previous periods?"
+
+  The original function uses CURRENT_DATE to calculate
+  last_month_start. This means it can only ever report on
+  "last month" relative to today. If the business wants to
+  check who qualified for rewards in, say, March 2017, there
+  is no way to do it without modifying the function.
+
+  The correct solution is to add an optional input parameter
+  p_report_date DATE DEFAULT NULL. The function logic then
+  becomes:
+
+    IF p_report_date IS NOT NULL THEN
+        last_month_start := DATE_TRUNC('month',
+                                p_report_date)::DATE;
+    ELSE
+        SELECT DATE_TRUNC('month', MAX(payment_date))::DATE
+        INTO last_month_start
+        FROM public.payment;
+    END IF;
+
+  With this change:
+    -- Check last month of existing data (default):
+    SELECT * FROM public.rewards_report(1, 0.01);
+
+    -- Check a specific past month explicitly:
+    SELECT * FROM public.rewards_report(1, 0.01, '2017-03-01');
+
+  This makes the function useful for both automated monthly
+  runs and ad-hoc historical lookups.
 
 Can it be rewritten without EXECUTE?
   YES. Use a plain INSERT with WHERE:
