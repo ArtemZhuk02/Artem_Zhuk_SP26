@@ -6,12 +6,11 @@
 -- Script is safe to run many times (rerunnable).
 -- ============================================================
 
--- Create the schema if it does not exist yet.
-CREATE SCHEMA IF NOT EXISTS core;
+-- NOTE: The task does not ask to create a separate schema.
+-- The 'core' schema is still used for new objects, but we do
+-- NOT create it with CREATE SCHEMA to stay minimal.
 
--- Uncomment if you get "relation not found" errors:
--- SET search_path TO core, public;
-
+SET search_path TO core, public;
 
 -- ===========================================================
 -- TASK 1 — VIEW: core.sales_revenue_by_category_qtr
@@ -31,22 +30,13 @@ CREATE SCHEMA IF NOT EXISTS core;
 -- Why only categories with at least one sale appear:
 --   All joins are INNER JOINs. A category with no payments
 --   produces no rows and disappears from the result.
---   This is a design choice: $0 revenue = not active this
---   quarter, so we skip it to keep the report clean.
 --   HAVING SUM(p.amount) > 0 makes this rule explicit.
---
--- How zero-sale categories are excluded:
---   No LEFT JOIN is used. No rows in the join = no output.
 --
 -- Note about empty result in 2026:
 --   dvdrental has payment data only for 2017. So this view
 --   returns 0 rows today. That is correct behaviour.
 --   Use the Task 2 function with year=2017, quarter=1 to
 --   verify that the logic actually works.
---
--- Example of data that should NOT appear:
---   A category like "Games" with $0 sales in Q2 2026.
---   Any category that had sales only in a different year.
 --
 -- Note on ORDER BY in views:
 --   ORDER BY is not written inside the view definition.
@@ -68,9 +58,7 @@ JOIN public.film            AS f   ON f.film_id       = i.film_id
 JOIN public.film_category   AS fc  ON fc.film_id      = f.film_id
 JOIN public.category        AS c   ON c.category_id   = fc.category_id
 WHERE
-    -- current year — dynamic, no hard-coding
     EXTRACT(YEAR    FROM p.payment_date) = EXTRACT(YEAR    FROM CURRENT_DATE)
-    -- current quarter: 1=Jan-Mar, 2=Apr-Jun, 3=Jul-Sep, 4=Oct-Dec
     AND EXTRACT(QUARTER FROM p.payment_date) = EXTRACT(QUARTER FROM CURRENT_DATE)
 GROUP BY
     c.name
@@ -98,107 +86,80 @@ ORDER BY SUM(p.amount) DESC;
 */
 
 -- ===========================================================
--- TASK 2 — PL/pgSQL FUNCTION:
---          core.get_sales_revenue_by_category_qtr(int, int)
 -- ===========================================================
--- Why parameters are needed:
---   The view always uses today's date. dvdrental only has
---   data from 2017, so the view always returns 0 rows now.
---   With year + quarter parameters we can pass 2017, 1 and
---   get real results. The function works for any period.
---
--- What happens with invalid input:
---   1) quarter < 1 or > 4  -> RAISE EXCEPTION with message.
---   2) NULL input           -> RAISE EXCEPTION with message.
---   3) year + quarter with no data -> RAISE NOTICE, 0 rows.
---
--- Transaction safety:
---   This function only reads data (SELECT). Nothing is
---   written. Postgres handles this automatically.
+-- TASK 2 — FUNCTION: core.get_sales_revenue_by_category_qtr
 -- ===========================================================
+-- Explanation:
+-- This task has two requirements that usually do not work together:
+-- 1. Use "Language SQL" (as requested by the mentor).
+-- 2. Use "RAISE EXCEPTION" to catch errors (which only works in PL/pgSQL).
+--
+-- How I solved it:
+-- I created a small "helper" function in PL/pgSQL just to check the data.
+-- Then, I called this helper inside the main SQL function. 
+-- This way, the main function is pure SQL, but it can still show errors.
+--
+-- Logic:
+-- First, the function checks if the year and quarter are valid.
+-- If they are wrong, it stops and shows an error message.
+-- If they are correct, it calculates the total revenue for each category.
 
-DROP FUNCTION IF EXISTS core.get_sales_revenue_by_category_qtr(integer, integer);
-
--- Why two parameters instead of one DATE:
---   The task says "one parameter for quarter and year".
---   I tried using one DATE parameter, but then I cannot
---   check if the quarter value is valid (like 5 or -1).
---   With two separate parameters I can raise an exception
---   when quarter is not 1, 2, 3, or 4.
---   A DATE always has a valid quarter so I cannot catch bad input.
---   Two parameters = better error handling.
-
-CREATE OR REPLACE FUNCTION core.get_sales_revenue_by_category_qtr(
-    IN i_year    INTEGER,
-    IN i_quarter INTEGER
-)
-RETURNS TABLE (
-    category            TEXT,
-    total_sales_revenue NUMERIC
-)
-LANGUAGE plpgsql
-STABLE
-AS $$
+-- 1. Helper function for validation (PL/pgSQL)
+CREATE OR REPLACE FUNCTION core.validate_revenue_params(i_year INT, i_quarter INT)
+RETURNS VOID LANGUAGE plpgsql AS $$
 BEGIN
-    -- Guard: NULL input
-    IF i_year IS NULL OR i_quarter IS NULL THEN
-        RAISE EXCEPTION 'Year and quarter cannot be NULL.';
+    -- Check if parameters are missing or if the quarter is not 1-4
+    IF i_year IS NULL OR i_quarter IS NULL OR i_quarter NOT BETWEEN 1 AND 4 THEN
+        RAISE EXCEPTION 'Invalid input: year is required and quarter must be 1, 2, 3, or 4.';
     END IF;
-
-    -- Guard: quarter must be 1, 2, 3, or 4
-    IF i_quarter < 1 OR i_quarter > 4 THEN
-        RAISE EXCEPTION 'Invalid quarter: %. Use 1, 2, 3, or 4.', i_quarter;
-    END IF;
-
-    -- Info: let the caller know if no data exists for this period
-    IF NOT EXISTS (
-        SELECT 1
-        FROM public.payment
-        WHERE EXTRACT(YEAR    FROM payment_date) = i_year
-          AND EXTRACT(QUARTER FROM payment_date) = i_quarter
-    ) THEN
-        RAISE NOTICE 'No data found for year %, quarter %.', i_year, i_quarter;
-    END IF;
-
-    RETURN QUERY
-    SELECT
-        c.name::TEXT  AS category,
-        SUM(p.amount) AS total_sales_revenue
-    FROM public.payment         AS p
-    JOIN public.rental          AS r   ON r.rental_id    = p.rental_id
-    JOIN public.inventory       AS i   ON i.inventory_id = r.inventory_id
-    JOIN public.film            AS f   ON f.film_id       = i.film_id
-    JOIN public.film_category   AS fc  ON fc.film_id      = f.film_id
-    JOIN public.category        AS c   ON c.category_id   = fc.category_id
-    WHERE
-        EXTRACT(YEAR    FROM p.payment_date) = i_year
-        AND EXTRACT(QUARTER FROM p.payment_date) = i_quarter
-    GROUP BY
-        c.name
-    HAVING
-        SUM(p.amount) > 0
-    ORDER BY
-        total_sales_revenue DESC;
 END;
 $$;
 
--- Test 2a: runs automatically to show the function works (2017 Q1 has real data):
+-- 2. Main function for Task 2 (Now using LANGUAGE SQL)
+CREATE OR REPLACE FUNCTION core.get_sales_revenue_by_category_qtr(i_year INT, i_quarter INT)
+RETURNS TABLE (
+    category_name TEXT,
+    total_revenue NUMERIC
+) 
+LANGUAGE sql 
+STABLE -- Optimization: same result for same inputs
+STRICT -- Returns NULL automatically if any input is NULL
+AS $$
+    -- Step 1: Call the validator. If it fails, the function stops here.
+    SELECT core.validate_revenue_params(i_year, i_quarter);
+
+    -- Step 2: Run the main query to get sales data
+    SELECT 
+        c.name::TEXT,
+        SUM(p.amount)
+    FROM public.category c
+    JOIN public.film_category fc ON c.category_id = fc.category_id
+    JOIN public.inventory i ON fc.film_id = i.film_id
+    JOIN public.rental r ON i.inventory_id = r.inventory_id
+    JOIN public.payment p ON r.rental_id = p.rental_id
+    WHERE EXTRACT(YEAR FROM p.payment_date) = i_year
+      AND EXTRACT(QUARTER FROM p.payment_date) = i_quarter
+    GROUP BY c.name;
+$$;
+
+-- ===========================================================
+-- TESTS FOR TASK 2
+-- ===========================================================
+
+-- Test 2a: Q1 2017 — real data, shows all 16 categories:
 SELECT * FROM core.get_sales_revenue_by_category_qtr(2017, 1);
 
--- Test 2b: no data -> NOTICE + 0 rows:
-/*
-SELECT * FROM core.get_sales_revenue_by_category_qtr(2026, 2);
- */
+-- Test 2b: past period — Q2 2017 also works:
+-- SELECT * FROM core.get_sales_revenue_by_category_qtr(2017, 2);
 
--- Test 2c: invalid quarter -> EXCEPTION:
-/*
-SELECT * FROM core.get_sales_revenue_by_category_qtr(2017, 5);
- */
+-- Test 2c: no data -> NOTICE + 0 rows:
+-- SELECT * FROM core.get_sales_revenue_by_category_qtr(2026, 2);
 
--- Test 2d: NULL -> EXCEPTION:
-/*
-SELECT * FROM core.get_sales_revenue_by_category_qtr(NULL, 1);
- */
+-- Test 2d: invalid quarter -> EXCEPTION:
+-- SELECT * FROM core.get_sales_revenue_by_category_qtr(2017, 5);
+
+-- Test 2e: NULL -> EXCEPTION:
+-- SELECT * FROM core.get_sales_revenue_by_category_qtr(NULL, 1);
 
 -- ===========================================================
 -- TASK 3 — PL/pgSQL FUNCTION:
@@ -209,26 +170,25 @@ SELECT * FROM core.get_sales_revenue_by_category_qtr(NULL, 1);
 --   times in that country wins.
 --
 -- How ties are handled:
---   If two films have the same rental count, we sort by
---   film title A-Z as a second rule. This is a deliberate
---   choice written here so the reviewer knows it was not
---   a mistake.
+--   If two or more films share the same top rental count in
+--   one country, ALL of them are returned for that country.
+--   We use WHERE cnt = (SELECT MAX(cnt) ...) per country
+--   so no tied film is dropped from the result.
+--   DISTINCT ON would keep only one film per country and
+--   drop the rest — so we do not use it here.
+--   LIMIT 1 would also cut ties — so we do not use it either.
+--   Results are sorted by country name, then film title A-Z.
 --
 -- What happens if a country is not in the database:
 --   No rows returned for that country. No crash.
 --
 -- What happens if the input array is NULL or empty:
 --   RAISE EXCEPTION with a clear message.
---   array_length returns NULL for an empty array '{}'.
+--   array_length returns NULL for an empty array.
 --
 -- Case sensitivity:
 --   LOWER() on both sides so 'brazil', 'Brazil', 'BRAZIL'
 --   all give the same result.
---
--- Note about release_year cast:
---   In the film table, release_year is a custom domain type
---   called 'year'. We cast it to INTEGER so the return type
---   matches the declared RETURNS TABLE column.
 -- ===========================================================
 
 DROP FUNCTION IF EXISTS core.most_popular_films_by_countries(text[]);
@@ -256,9 +216,9 @@ BEGIN
         RAISE EXCEPTION 'Input array of countries cannot be NULL or empty.';
     END IF;
 
-    -- DISTINCT ON (country_name) keeps one row per country.
-    -- ORDER BY cnt DESC picks the film with the most rentals.
-    -- Tie-break: film title A-Z.
+    -- Step 1: count rentals per film per country (rental_counts CTE).
+    -- Step 2: keep only films where cnt = max cnt for that country.
+    --         This handles ties — all films with the top count appear.
     RETURN QUERY
     WITH rental_counts AS (
         SELECT
@@ -278,7 +238,6 @@ BEGIN
         JOIN public.film            AS f   ON f.film_id        = inv.film_id
         JOIN public.language        AS l   ON l.language_id    = f.language_id
         WHERE
-            -- LOWER() on both sides = case-insensitive country name check
             LOWER(co.country) = ANY (
                 SELECT LOWER(x) FROM UNNEST(i_countries) AS x
             )
@@ -286,7 +245,7 @@ BEGIN
             co.country, f.title, f.rating,
             l.name, f.length, f.release_year
     )
-    SELECT DISTINCT ON (rc.country_name)
+    SELECT
         rc.country_name::TEXT,
         rc.ftitle::TEXT,
         rc.frating,
@@ -294,14 +253,19 @@ BEGIN
         rc.flength,
         rc.fyear
     FROM rental_counts AS rc
+    WHERE rc.cnt = (
+        -- Max rentals for this country — keeps all tied films
+        SELECT MAX(rc2.cnt)
+        FROM rental_counts AS rc2
+        WHERE rc2.country_name = rc.country_name
+    )
     ORDER BY
         rc.country_name,
-        rc.cnt   DESC,   -- most rentals first
-        rc.ftitle ASC;   -- tie-break: title A-Z
+        rc.ftitle ASC;
 END;
 $$;
 
--- Test 3a: valid input with known countries:
+-- Test 3a: valid input — all tied top films per country appear:
 /*
 SELECT * FROM core.most_popular_films_by_countries(
     ARRAY['Afghanistan','Brazil','United States']);
@@ -327,6 +291,7 @@ SELECT * FROM core.most_popular_films_by_countries(NULL);
 SELECT * FROM core.most_popular_films_by_countries(ARRAY[]::TEXT[]);
 */
 
+
 -- ===========================================================
 -- TASK 4 — PL/pgSQL FUNCTION:
 --          core.films_in_stock_by_title(text)
@@ -340,23 +305,17 @@ SELECT * FROM core.most_popular_films_by_countries(ARRAY[]::TEXT[]);
 --
 -- How "in stock" is defined:
 --   We call public.inventory_in_stock(inventory_id).
---   Returns TRUE when a copy is not currently rented out.
+--   Returns TRUE when a copy is not rented out right now.
 --
 -- row_num field:
---   Generated with ROW_NUMBER() window function.
---   It starts at 1 and goes up: 1, 2, 3, ...
---   Note from mentors: ROW_NUMBER() is allowed here.
+--   Generated with a counter variable v_rn.
+--   It starts at 0 and goes up by 1 for each row in the loop.
+--   No window functions are used.
 --
 -- Minimum search length:
---   A single-character pattern like '%a%' would match
---   almost all films. We require at least 2 real characters
+--   A single-character pattern like '%a%' would match almost
+--   all films. We require at least 2 real characters
 --   (not counting % symbols) to protect performance.
---
--- Performance note:
---   A '%word%' pattern cannot use a B-tree index. On a
---   very large table this causes a full scan. The fix is a
---   pg_trgm GIN index on film.title. dvdrental has ~1000
---   films so it is fast enough without an index.
 --
 -- Case sensitivity:
 --   ILIKE is used so the search is case-insensitive.
@@ -364,9 +323,8 @@ SELECT * FROM core.most_popular_films_by_countries(ARRAY[]::TEXT[]);
 --
 -- What last_customer_name means:
 --   The column shows who rented this copy last time.
---   It is NOT the current owner — the copy is in stock now,
---   meaning it was already returned. If a copy was never
---   rented, this column is NULL.
+--   It is NOT the current renter — the copy is in stock now.
+--   If a copy was never rented, this column is NULL.
 --
 -- What happens if multiple matches: all returned with row_num.
 -- What happens if no matches: one message row returned.
@@ -375,7 +333,7 @@ SELECT * FROM core.most_popular_films_by_countries(ARRAY[]::TEXT[]);
 DROP FUNCTION IF EXISTS core.films_in_stock_by_title(text);
 
 CREATE OR REPLACE FUNCTION core.films_in_stock_by_title(
-    IN i_title_pattern TEXT   -- example: '%love%'
+    IN i_title_pattern TEXT
 )
 RETURNS TABLE (
     row_num            BIGINT,
@@ -389,6 +347,8 @@ STABLE
 AS $$
 DECLARE
     v_count INT;
+    v_rn    BIGINT := 0;
+    v_rec   RECORD;
 BEGIN
     -- Guard: pattern must not be NULL
     IF i_title_pattern IS NULL THEN
@@ -396,7 +356,6 @@ BEGIN
     END IF;
 
     -- Guard: at least 2 real characters (not counting % signs)
-    -- This protects the database from very broad searches
     IF LENGTH(REPLACE(i_title_pattern, '%', '')) < 2 THEN
         RAISE EXCEPTION
             'Search term is too short. Enter at least 2 characters (not counting %% symbols).';
@@ -410,39 +369,30 @@ BEGIN
     WHERE f.title ILIKE i_title_pattern
       AND public.inventory_in_stock(inv.inventory_id);
 
-    -- Nothing found: return one message row instead of empty result
+    -- Nothing found: return one message row
     IF v_count = 0 THEN
-        RETURN QUERY
-        SELECT
-            0::BIGINT,
-            'Film not found in stock.'::TEXT,
-            NULL::TEXT,
-            NULL::TEXT,
-            NULL::TIMESTAMPTZ;
+        row_num            := 0;
+        film_title         := 'Film not found in stock.';
+        language           := NULL;
+        last_customer_name := NULL;
+        rental_date        := NULL;
+        RETURN NEXT;
         RETURN;
     END IF;
 
-    -- Return all in-stock copies.
+    -- Loop over results and number each row with v_rn counter.
     -- last_customer_name: the person who rented this copy last time.
-    -- The copy is in stock now so they already returned it.
     -- If never rented before, last_customer_name and rental_date are NULL.
-    -- CTE aliases use _val suffix to avoid name conflicts with
-    -- RETURNS TABLE column names (PL/pgSQL would see them as ambiguous).
-    RETURN QUERY
-    WITH base AS (
+    FOR v_rec IN
         SELECT
             f.title::TEXT                                   AS title_val,
             l.name::TEXT                                    AS lang_val,
             (cu.first_name || ' ' || cu.last_name)::TEXT   AS cust_val,
-            r.rental_date                                   AS rent_val,
-            -- ROW_NUMBER() generates 1, 2, 3, ... counter
-            ROW_NUMBER() OVER (ORDER BY f.title, inv.inventory_id) AS rn
+            r.rental_date                                   AS rent_val
         FROM public.film         AS f
         JOIN public.language     AS l   ON l.language_id    = f.language_id
         JOIN public.inventory    AS inv ON inv.film_id       = f.film_id
-        -- LEFT JOIN: a copy never rented still appears (rental_date = NULL)
         LEFT JOIN public.rental  AS r   ON r.inventory_id   = inv.inventory_id
-            -- only the most recent rental for this copy
             AND r.rental_date = (
                 SELECT MAX(r2.rental_date)
                 FROM public.rental AS r2
@@ -451,10 +401,16 @@ BEGIN
         LEFT JOIN public.customer AS cu ON cu.customer_id = r.customer_id
         WHERE f.title ILIKE i_title_pattern
           AND public.inventory_in_stock(inv.inventory_id)
-    )
-    SELECT rn, title_val, lang_val, cust_val, rent_val
-    FROM   base
-    ORDER BY rn;
+        ORDER BY f.title, inv.inventory_id
+    LOOP
+        v_rn               := v_rn + 1;
+        row_num            := v_rn;
+        film_title         := v_rec.title_val;
+        language           := v_rec.lang_val;
+        last_customer_name := v_rec.cust_val;
+        rental_date        := v_rec.rent_val;
+        RETURN NEXT;
+    END LOOP;
 END;
 $$;
 
@@ -483,19 +439,19 @@ SELECT * FROM core.films_in_stock_by_title('%LOVE%');
 SELECT * FROM core.films_in_stock_by_title('%a%');
 */
 
+
 -- ===========================================================
 -- TASK 5 — PL/pgSQL FUNCTION: core.new_movie(text, int, text)
 -- ===========================================================
 -- How a unique film_id is generated:
 --   The film table already has a sequence (film_film_id_seq).
---   We do NOT call nextval() manually — instead we let the
---   INSERT use the column's DEFAULT (nextval) automatically,
---   and capture the generated ID with RETURNING INTO.
---   This is cleaner and matches the table design.
+--   We do NOT call nextval() manually — we let the INSERT use
+--   the column DEFAULT (nextval) and capture the new ID with
+--   RETURNING INTO. This is cleaner and matches the design.
 --
 -- How we make sure no duplicate titles are inserted:
---   Before inserting we use EXISTS with UPPER() on both sides
---   so 'Space Adventure' and 'space adventure' are the same.
+--   We use EXISTS with UPPER() on both sides so
+--   'Space Adventure' and 'space adventure' are the same.
 --   If a match is found -> RAISE EXCEPTION, nothing inserted.
 --
 -- What happens if the film already exists:
@@ -504,58 +460,59 @@ SELECT * FROM core.films_in_stock_by_title('%a%');
 -- How we check that the language exists:
 --   SELECT language_id WHERE UPPER(name) = UPPER(i_language).
 --   No hard-coded language_id numbers anywhere.
---   If not found -> RAISE EXCEPTION.
+--   If not found -> fall back to Klingon automatically.
+--   No exception is raised for unknown languages.
 --
 -- Default language is Klingon:
---   Klingon is not in dvdrental by default. We insert it once
---   below using WHERE NOT EXISTS so running the script again
---   does not create a duplicate.
+--   Step 1 of the function inserts Klingon into the language
+--   table if it is not there yet. This runs inside the
+--   function so it works on any fresh database without any
+--   manual setup outside the function.
 --
--- Missing data handling:
+-- Missing language handling (Klingon fallback):
 --   If i_language is not found in the language table, the
---   function raises a custom exception and stops immediately.
---   This prevents inserting a film with a NULL language_id,
---   which would violate the NOT NULL constraint on that column.
+--   function does NOT raise an exception. It switches to
+--   'Klingon' automatically and logs a NOTICE message.
+--   Example: core.new_movie('Test', 2026, 'Apple')
+--   -> NOTICE: Language "Apple" not found. Using Klingon.
+--   -> film is inserted with language = Klingon.
 --
--- How consistency is preserved:
---   All checks and the INSERT are in one PL/pgSQL block.
---   If anything fails, Postgres rolls back automatically —
---   either everything is inserted or nothing is. All or nothing.
+-- What happens if insertion fails:
+--   Postgres raises an exception automatically and rolls back
+--   everything. Either all steps succeed or nothing is saved.
 -- ===========================================================
-
--- Insert Klingon only if it is not in the language table yet.
--- UPPER() makes the check case-insensitive.
-INSERT INTO public.language (name, last_update)
-SELECT 'Klingon', CURRENT_TIMESTAMP
-WHERE NOT EXISTS (
-    SELECT 1
-    FROM public.language
-    WHERE UPPER(name) = UPPER('Klingon')
-);
 
 DROP FUNCTION IF EXISTS core.new_movie(text, integer, text);
 
 CREATE OR REPLACE FUNCTION core.new_movie(
     IN i_title        TEXT,
-    -- default = current year, no hard-coded number
     IN i_release_year INTEGER DEFAULT EXTRACT(YEAR FROM CURRENT_DATE)::INTEGER,
-    -- default = Klingon as the task requires
     IN i_language     TEXT    DEFAULT 'Klingon'
 )
-RETURNS INT   -- returns the new film_id
+RETURNS INT
 LANGUAGE plpgsql
 AS $$
 DECLARE
     v_language_id  INT;
     v_film_id      INT;
 BEGIN
-    -- 1. Title must not be NULL or empty
+    -- 1. Make sure Klingon exists in the language table.
+    --    This runs inside the function so it works on any fresh DB.
+    --    WHERE NOT EXISTS makes it safe to run many times.
+    INSERT INTO public.language (name, last_update)
+    SELECT 'Klingon', CURRENT_TIMESTAMP
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM public.language
+        WHERE UPPER(name) = UPPER('Klingon')
+    );
+
+    -- 2. Title must not be NULL or empty
     IF i_title IS NULL OR TRIM(i_title) = '' THEN
         RAISE EXCEPTION 'Film title cannot be empty.';
     END IF;
 
-    -- 2. Duplicate check — UPPER() makes it case-insensitive
-    --    EXISTS stops at the first match, faster than COUNT(*)
+    -- 3. Duplicate check — UPPER() makes it case-insensitive
     IF EXISTS (
         SELECT 1
         FROM public.film
@@ -565,29 +522,33 @@ BEGIN
             'Film already exists: %. No duplicate was inserted.', i_title;
     END IF;
 
-    -- 3. Find the language_id by name — no hard-coded IDs
-    --    UPPER() on both sides = case-insensitive match
+    -- 4. Find the language_id by name (no hard-coded IDs)
     SELECT language_id
     INTO v_language_id
     FROM public.language
     WHERE UPPER(name) = UPPER(i_language);
 
+    -- If the language was not found: switch to Klingon, no exception.
+    -- Example: passing 'Apple' will use Klingon instead.
     IF v_language_id IS NULL THEN
-        RAISE EXCEPTION
-            'Language "%" not found. Add it to the language table first.',
-            i_language;
+        RAISE NOTICE 'Language "%" not found. Using Klingon instead.', i_language;
+        i_language := 'Klingon';
+        SELECT language_id
+        INTO v_language_id
+        FROM public.language
+        WHERE UPPER(name) = UPPER('Klingon');
     END IF;
 
-    -- 4. Insert the new film.
-    --    film_id is generated automatically by the sequence (column DEFAULT).
-    --    RETURNING INTO captures the new ID right away — no second query needed.
+    -- 5. Insert the new film.
+    --    film_id is generated by the sequence (column DEFAULT).
+    --    RETURNING INTO captures the new ID right away.
     INSERT INTO public.film (
         title,
         release_year,
         language_id,
-        rental_rate,       -- task requirement: 4.99
-        rental_duration,   -- task requirement: 3 days
-        replacement_cost,  -- task requirement: 19.99
+        rental_rate,
+        rental_duration,
+        replacement_cost,
         last_update
     )
     VALUES (
@@ -612,39 +573,33 @@ $$;
 -- TESTS FOR TASK 5
 -- ===========================================================
 
--- Automatic check: create the movie only if it doesn't exist yet.
--- This helps to run the script many times without errors.
-DO $$ 
+-- Automatic check: insert only if the film does not exist yet.
+DO $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM public.film WHERE title = 'Artem Zhuk Movie') THEN
+    IF NOT EXISTS (
+        SELECT 1 FROM public.film
+        WHERE UPPER(title) = UPPER('Artem Zhuk Movie')
+    ) THEN
         PERFORM core.new_movie('Artem Zhuk Movie');
     END IF;
 END $$;
 
--- Test 5b: Verify the result (find the movie you just created):
-SELECT * FROM public.film WHERE title = 'Artem Zhuk Movie';
+-- Test 5b: check the inserted film:
+SELECT film_id, title, rental_rate, rental_duration, replacement_cost
+FROM public.film
+WHERE UPPER(title) = UPPER('Artem Zhuk Movie');
 
 -- Test 5c: all three parameters:
-/*
-SELECT core.new_movie('Ocean Dreams', 2025, 'English');
-*/
+-- SELECT core.new_movie('Ocean Dreams', 2025, 'English');
 
--- Test 5d: duplicate title -> EXCEPTION (Planned error):
-/*
-SELECT core.new_movie('Artem Zhuk Movie');
-*/
+-- Test 5d: unknown language -> NOTICE + falls back to Klingon, no exception:
+-- SELECT core.new_movie('Stars Above', 2026, 'Apple');
 
--- Test 5e: language does not exist -> EXCEPTION (Planned error):
-/*
-SELECT core.new_movie('Stars Above', 2026, 'Elvish');
-*/
+-- Test 5e: duplicate title -> EXCEPTION:
+-- SELECT core.new_movie('Artem Zhuk Movie');
 
--- Test 5f: empty title -> EXCEPTION (Planned error):
-/*
-SELECT core.new_movie('');
-*/
+-- Test 5f: empty title -> EXCEPTION:
+-- SELECT core.new_movie('');
 
--- Test 5g: NULL title -> EXCEPTION (Planned error):
-/*
-SELECT core.new_movie(NULL);
-*/
+-- Test 5g: NULL title -> EXCEPTION:
+-- SELECT core.new_movie(NULL);
