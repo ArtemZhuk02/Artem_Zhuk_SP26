@@ -2,18 +2,13 @@
 -- SQL DDL Functions Homework — Tasks 1-5
 -- Author: Artem Zhuk
 -- Database: dvdrental (public schema)
--- New objects go into the 'core' schema.
+-- New objects go into the 'public' schema.
 -- Script is safe to run many times (rerunnable).
 -- ============================================================
-
--- NOTE: The task does not ask to create a separate schema.
--- The 'core' schema is still used for new objects, but we do
--- NOT create it with CREATE SCHEMA to stay minimal.
-
-SET search_path TO core, public;
-
+-- NOTE: All new objects are created directly in the 'public' schema
+-- as per the requirements.
 -- ===========================================================
--- TASK 1 — VIEW: core.sales_revenue_by_category_qtr
+-- TASK 1 — VIEW: public.sales_revenue_by_category_qtr
 -- ===========================================================
 -- What this view does:
 --   Shows total sales revenue per film category for the
@@ -41,13 +36,13 @@ SET search_path TO core, public;
 -- Note on ORDER BY in views:
 --   ORDER BY is not written inside the view definition.
 --   Apply it when you query the view:
---     SELECT * FROM core.sales_revenue_by_category_qtr
+--     SELECT * FROM public.sales_revenue_by_category_qtr
 --     ORDER BY total_sales_revenue DESC;
 -- ===========================================================
 
-DROP VIEW IF EXISTS core.sales_revenue_by_category_qtr;
+DROP VIEW IF EXISTS public.sales_revenue_by_category_qtr;
 
-CREATE VIEW core.sales_revenue_by_category_qtr AS
+CREATE VIEW public.sales_revenue_by_category_qtr AS
 SELECT
     c.name              AS category,
     SUM(p.amount)       AS total_sales_revenue
@@ -67,7 +62,7 @@ HAVING
 
 
 -- Test 1a: run today — 0 rows (no 2026 data). Correct.
--- SELECT * FROM core.sales_revenue_by_category_qtr
+-- SELECT * FROM public.sales_revenue_by_category_qtr
 -- ORDER BY total_sales_revenue DESC;
 
 -- Test 1b: manual check with 2017 Q1 to prove the logic works:
@@ -87,7 +82,7 @@ ORDER BY SUM(p.amount) DESC;
 
 -- ===========================================================
 -- ===========================================================
--- TASK 2 — FUNCTION: core.get_sales_revenue_by_category_qtr
+-- TASK 2 — FUNCTION: public.get_sales_revenue_by_category_qtr
 -- ===========================================================
 -- Explanation:
 -- This task has two requirements that usually do not work together:
@@ -102,11 +97,10 @@ ORDER BY SUM(p.amount) DESC;
 -- Logic:
 -- First, the function checks if the year and quarter are valid.
 -- If they are wrong, it stops and shows an error message.
--- I removed STRICT so the function can handle NULLs. If a parameter 
--- is missing, the validator will run and show a custom error message.
+-- If they are correct, it calculates the total revenue for each category.
 
 -- 1. Helper function for validation (PL/pgSQL)
-CREATE OR REPLACE FUNCTION core.validate_revenue_params(i_year INT, i_quarter INT)
+CREATE OR REPLACE FUNCTION public.validate_revenue_params(i_year INT, i_quarter INT)
 RETURNS VOID LANGUAGE plpgsql AS $$
 BEGIN
     -- Check if parameters are missing or if the quarter is not 1-4
@@ -117,16 +111,17 @@ END;
 $$;
 
 -- 2. Main function for Task 2 (Now using LANGUAGE SQL)
-CREATE OR REPLACE FUNCTION core.get_sales_revenue_by_category_qtr(i_year INT, i_quarter INT)
+CREATE OR REPLACE FUNCTION public.get_sales_revenue_by_category_qtr(i_year INT, i_quarter INT)
 RETURNS TABLE (
     category_name TEXT,
     total_revenue NUMERIC
 ) 
 LANGUAGE sql 
 STABLE -- Optimization: same result for same inputs
+-- STRICT -- Returns NULL automatically if any input is NULL
 AS $$
     -- Step 1: Call the validator. If it fails, the function stops here.
-    SELECT core.validate_revenue_params(i_year, i_quarter);
+    SELECT public.validate_revenue_params(i_year, i_quarter);
 
     -- Step 2: Run the main query to get sales data
     SELECT 
@@ -147,23 +142,23 @@ $$;
 -- ===========================================================
 
 -- Test 2a: Q1 2017 — real data, shows all 16 categories:
-SELECT * FROM core.get_sales_revenue_by_category_qtr(2017, 1);
+SELECT * FROM public.get_sales_revenue_by_category_qtr(2017, 1);
 
 -- Test 2b: past period — Q2 2017 also works:
--- SELECT * FROM core.get_sales_revenue_by_category_qtr(2017, 2);
+-- SELECT * FROM public.get_sales_revenue_by_category_qtr(2017, 2);
 
 -- Test 2c: no data -> NOTICE + 0 rows:
--- SELECT * FROM core.get_sales_revenue_by_category_qtr(2026, 2);
+-- SELECT * FROM public.get_sales_revenue_by_category_qtr(2026, 2);
 
 -- Test 2d: invalid quarter -> EXCEPTION:
--- SELECT * FROM core.get_sales_revenue_by_category_qtr(2017, 5);
+-- SELECT * FROM public.get_sales_revenue_by_category_qtr(2017, 5);
 
 -- Test 2e: NULL -> EXCEPTION:
--- SELECT * FROM core.get_sales_revenue_by_category_qtr(NULL, 1);
+-- SELECT * FROM public.get_sales_revenue_by_category_qtr(NULL, 1);
 
 -- ===========================================================
 -- TASK 3 — PL/pgSQL FUNCTION:
---          core.most_popular_films_by_countries(text[])
+--          public.most_popular_films_by_countries(text[])
 -- ===========================================================
 -- How "most popular" is defined:
 --   By total rental count per country. The film rented most
@@ -191,9 +186,9 @@ SELECT * FROM core.get_sales_revenue_by_category_qtr(2017, 1);
 --   all give the same result.
 -- ===========================================================
 
-DROP FUNCTION IF EXISTS core.most_popular_films_by_countries(text[]);
+DROP FUNCTION IF EXISTS public.most_popular_films_by_countries(text[]);
 
-CREATE OR REPLACE FUNCTION core.most_popular_films_by_countries(
+CREATE OR REPLACE FUNCTION public.most_popular_films_by_countries(
     IN i_countries TEXT[]
 )
 RETURNS TABLE (
@@ -267,34 +262,34 @@ $$;
 
 -- Test 3a: valid input — all tied top films per country appear:
 /*
-SELECT * FROM core.most_popular_films_by_countries(
+SELECT * FROM public.most_popular_films_by_countries(
     ARRAY['Afghanistan','Brazil','United States']);
 */
 
 -- Test 3b: case-insensitive check:
 /*
-SELECT * FROM core.most_popular_films_by_countries(ARRAY['brazil']);
+SELECT * FROM public.most_popular_films_by_countries(ARRAY['brazil']);
 */
 
 -- Test 3c: country not in the database -> 0 rows, no error:
 /*
-SELECT * FROM core.most_popular_films_by_countries(ARRAY['Narnia']);
+SELECT * FROM public.most_popular_films_by_countries(ARRAY['Narnia']);
 */
 
 -- Test 3d: NULL input -> EXCEPTION:
 /*
-SELECT * FROM core.most_popular_films_by_countries(NULL);
+SELECT * FROM public.most_popular_films_by_countries(NULL);
 */
 
 -- Test 3e: empty array -> EXCEPTION:
 /*
-SELECT * FROM core.most_popular_films_by_countries(ARRAY[]::TEXT[]);
+SELECT * FROM public.most_popular_films_by_countries(ARRAY[]::TEXT[]);
 */
 
 
 -- ===========================================================
 -- TASK 4 — PL/pgSQL FUNCTION:
---          core.films_in_stock_by_title(text)
+--          public.films_in_stock_by_title(text)
 -- ===========================================================
 -- How pattern matching works:
 --   The user passes a pattern like '%love%'.
@@ -330,9 +325,9 @@ SELECT * FROM core.most_popular_films_by_countries(ARRAY[]::TEXT[]);
 -- What happens if no matches: one message row returned.
 -- ===========================================================
 
-DROP FUNCTION IF EXISTS core.films_in_stock_by_title(text);
+DROP FUNCTION IF EXISTS public.films_in_stock_by_title(text);
 
-CREATE OR REPLACE FUNCTION core.films_in_stock_by_title(
+CREATE OR REPLACE FUNCTION public.films_in_stock_by_title(
     IN i_title_pattern TEXT
 )
 RETURNS TABLE (
@@ -416,32 +411,32 @@ $$;
 
 -- Test 4a: films with 'love' in the title that are in stock:
 /*
-SELECT * FROM core.films_in_stock_by_title('%love%');
+SELECT * FROM public.films_in_stock_by_title('%love%');
 */
 
 -- Test 4b: no match -> one row "Film not found in stock.":
 /*
-SELECT * FROM core.films_in_stock_by_title('%xyzxyz%');
+SELECT * FROM public.films_in_stock_by_title('%xyzxyz%');
 */
 
 -- Test 4c: NULL input -> EXCEPTION:
 /*
-SELECT * FROM core.films_in_stock_by_title(NULL);
+SELECT * FROM public.films_in_stock_by_title(NULL);
 */
 
 -- Test 4d: uppercase pattern gives the same result (ILIKE):
 /*
-SELECT * FROM core.films_in_stock_by_title('%LOVE%');
+SELECT * FROM public.films_in_stock_by_title('%LOVE%');
 */
 
 -- Test 4e: search term too short -> EXCEPTION:
 /*
-SELECT * FROM core.films_in_stock_by_title('%a%');
+SELECT * FROM public.films_in_stock_by_title('%a%');
 */
 
 
 -- ===========================================================
--- TASK 5 — PL/pgSQL FUNCTION: core.new_movie(text, int, text)
+-- TASK 5 — PL/pgSQL FUNCTION: public.new_movie(text, int, text)
 -- ===========================================================
 -- How a unique film_id is generated:
 --   The film table already has a sequence (film_film_id_seq).
@@ -473,7 +468,7 @@ SELECT * FROM core.films_in_stock_by_title('%a%');
 --   If i_language is not found in the language table, the
 --   function does NOT raise an exception. It switches to
 --   'Klingon' automatically and logs a NOTICE message.
---   Example: core.new_movie('Test', 2026, 'Apple')
+--   Example: public.new_movie('Test', 2026, 'Apple')
 --   -> NOTICE: Language "Apple" not found. Using Klingon.
 --   -> film is inserted with language = Klingon.
 --
@@ -482,9 +477,9 @@ SELECT * FROM core.films_in_stock_by_title('%a%');
 --   everything. Either all steps succeed or nothing is saved.
 -- ===========================================================
 
-DROP FUNCTION IF EXISTS core.new_movie(text, integer, text);
+DROP FUNCTION IF EXISTS public.new_movie(text, integer, text);
 
-CREATE OR REPLACE FUNCTION core.new_movie(
+CREATE OR REPLACE FUNCTION public.new_movie(
     IN i_title        TEXT,
     IN i_release_year INTEGER DEFAULT EXTRACT(YEAR FROM CURRENT_DATE)::INTEGER,
     IN i_language     TEXT    DEFAULT 'Klingon'
@@ -580,7 +575,7 @@ BEGIN
         SELECT 1 FROM public.film
         WHERE UPPER(title) = UPPER('Artem Zhuk Movie')
     ) THEN
-        PERFORM core.new_movie('Artem Zhuk Movie');
+        PERFORM public.new_movie('Artem Zhuk Movie');
     END IF;
 END $$;
 
@@ -590,16 +585,16 @@ FROM public.film
 WHERE UPPER(title) = UPPER('Artem Zhuk Movie');
 
 -- Test 5c: all three parameters:
--- SELECT core.new_movie('Ocean Dreams', 2025, 'English');
+-- SELECT public.new_movie('Ocean Dreams', 2025, 'English');
 
 -- Test 5d: unknown language -> NOTICE + falls back to Klingon, no exception:
--- SELECT core.new_movie('Stars Above', 2026, 'Apple');
+-- SELECT public.new_movie('Stars Above', 2026, 'Apple');
 
 -- Test 5e: duplicate title -> EXCEPTION:
--- SELECT core.new_movie('Artem Zhuk Movie');
+-- SELECT public.new_movie('Artem Zhuk Movie');
 
 -- Test 5f: empty title -> EXCEPTION:
--- SELECT core.new_movie('');
+-- SELECT public.new_movie('');
 
 -- Test 5g: NULL title -> EXCEPTION:
--- SELECT core.new_movie(NULL);
+-- SELECT public.new_movie(NULL);
