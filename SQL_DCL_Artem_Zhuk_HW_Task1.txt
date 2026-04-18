@@ -1,0 +1,128 @@
+-- Author: Artem Zhuk
+Database Security Audit: dvdrental
+====================================
+
+1. Existing Roles and Permissions
+-----------------------------------
+
+I used this query to see what roles exist in the database:
+
+    SELECT rolname, rolcanlogin, rolsuper
+    FROM pg_roles
+    WHERE rolname NOT LIKE 'pg_%'
+    ORDER BY rolname;
+
+Output:
+  rolname  | rolcanlogin | rolsuper
+ ----------+-------------+----------
+  postgres | t           | t
+ (1 row)
+
+Finding:
+There is only one role and it is the superuser. There are no
+application-level roles. Using the superuser for application
+connections is risky because it can do everything in the database,
+including dropping tables and changing system settings.
+
+
+2. Table-Level Privileges
+--------------------------
+
+I checked what permissions are granted on tables in the public schema:
+
+    SELECT grantee, table_name, privilege_type
+    FROM information_schema.table_privileges
+    WHERE table_schema = 'public' AND grantee = 'PUBLIC'
+    ORDER BY table_name
+    LIMIT 7;
+
+Output:
+  grantee | table_name | privilege_type
+ ---------+------------+----------------
+  PUBLIC  | actor      | DELETE
+  PUBLIC  | actor      | INSERT
+  PUBLIC  | actor      | REFERENCES
+  PUBLIC  | actor      | SELECT
+  PUBLIC  | actor      | TRIGGER
+  PUBLIC  | actor      | TRUNCATE
+  PUBLIC  | actor      | UPDATE
+ (7 rows, same pattern exists for all tables)
+
+Finding:
+The PUBLIC role has full access on all tables. Every user who
+connects to the database gets these permissions automatically.
+This is a problem because even a new role with no explicit grants
+can still read and change all the data.
+
+
+3. Row-Level Security (RLS)
+-----------------------------
+
+I checked if row-level security is enabled on any table:
+
+    SELECT tablename, rowsecurity
+    FROM pg_tables
+    WHERE schemaname = 'public'
+    ORDER BY tablename;
+
+Output (sample):
+  tablename | rowsecurity
+ -----------+-------------
+  actor     | f
+  address   | f
+  category  | f
+  customer  | f
+  film      | f
+  payment   | f
+  rental    | f
+ ...
+ (21 rows, all false)
+
+Finding:
+Row-level security is off on every table. Any user with SELECT
+access can see all rows from all customers. For example, a user
+with SELECT on the payment table can read every customer's payment
+history, not just their own.
+
+
+4. Database-Level Settings
+---------------------------
+
+I checked the main database settings related to security:
+
+    SELECT name, setting
+    FROM pg_settings
+    WHERE name IN ('max_connections', 'password_encryption');
+
+Output:
+          name         |    setting
+ ----------------------+---------------
+  max_connections      | 100
+  password_encryption  | scram-sha-256
+ (2 rows)
+
+Finding:
+The password encryption is set to scram-sha-256, which is the
+recommended method. The connection limit is 100, which is the
+default. This is fine for development.
+
+
+5. Security Vulnerability and Suggested Improvement
+-----------------------------------------------------
+
+Vulnerability:
+The payment and rental tables have no row-level security. If a
+customer account is ever leaked, that customer can run:
+
+    SELECT * FROM payment;
+
+...and see the full payment history of all other customers in the
+database. This is a serious privacy risk.
+
+Improvement:
+1. Enable row-level security on the payment and rental tables.
+2. Create policies so each customer can only see their own rows.
+3. Do not use the postgres superuser for application connections.
+   Create a dedicated role with only the permissions it needs.
+
+These improvements are done step by step in Tasks 2 and 3.
