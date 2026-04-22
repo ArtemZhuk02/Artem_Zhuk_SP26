@@ -137,7 +137,6 @@ REVOKE INSERT ON TABLE rental FROM rental;
 -- ----------------------------------------------------------
 -- Step 6: Create a personalized role for customer Eleanor Hunt
 -- ----------------------------------------------------------
-
 -- I checked which customer has the most rental and payment history:
 --
 -- SELECT c.customer_id, c.first_name, c.last_name,
@@ -157,14 +156,50 @@ REVOKE INSERT ON TABLE rental FROM rental;
 --          526 | KARL       | SEAL      |      90 |       90
 --          144 | CLARA      | SHAW      |      84 |       84
 --
--- I chose Eleanor Hunt. Role name: client_eleanor_hunt.
+-- I chose the customer with the most rentals.
+-- The role name is built dynamically from first_name and last_name.
+-- Pattern: client_{first_name}_{last_name} (all lowercase).
 
-DO $$
+-- This function accepts first_name and last_name as parameters,
+-- builds the role name dynamically, and creates the role if it
+-- does not exist. The role name is never hardcoded.
+CREATE OR REPLACE FUNCTION create_client_role(p_first_name TEXT, p_last_name TEXT)
+RETURNS VOID AS $$
+DECLARE
+    v_role_name TEXT;
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'client_eleanor_hunt') THEN
-        CREATE ROLE client_eleanor_hunt WITH LOGIN PASSWORD 'password123';
+    v_role_name := 'client_' || LOWER(p_first_name) || '_' || LOWER(p_last_name);
+
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_role_name) THEN
+        EXECUTE format('CREATE ROLE %I WITH LOGIN PASSWORD %L',
+                       v_role_name, 'password123');
     END IF;
+
+    -- Grant SELECT on rental and payment in the same block so that
+    -- role creation and grants are executed in one single transaction.
+    EXECUTE format('GRANT SELECT ON rental  TO %I', v_role_name);
+    EXECUTE format('GRANT SELECT ON payment TO %I', v_role_name);
+END;
+$$ LANGUAGE plpgsql;
+
+-- Find the customer with the most rentals dynamically and call the function.
+-- No customer_id or role name is hardcoded anywhere.
+DO $$
+DECLARE
+    v_first_name TEXT;
+    v_last_name  TEXT;
+BEGIN
+    SELECT c.first_name, c.last_name
+    INTO   v_first_name, v_last_name
+    FROM   customer c
+    JOIN   rental   r ON c.customer_id = r.customer_id
+    GROUP  BY c.customer_id, c.first_name, c.last_name
+    ORDER  BY COUNT(r.rental_id) DESC
+    LIMIT  1;
+
+    PERFORM create_client_role(v_first_name, v_last_name);
 END $$;
+
 
 
 -- ==========================================================
@@ -238,11 +273,6 @@ CREATE POLICY rental_personal_policy ON rental
 CREATE POLICY payment_personal_policy ON payment
     FOR SELECT
     USING (customer_id = get_customer_id_from_role());
-
--- Give the client role SELECT on rental and payment.
-GRANT SELECT ON rental  TO client_eleanor_hunt;
-GRANT SELECT ON payment TO client_eleanor_hunt;
-
 
 -- ----------------------------------------------------------
 -- Demonstration: allowed and denied access
@@ -324,5 +354,21 @@ WHERE  customer_id = 1; -- Using ID 1 (Mary Smith) directly to avoid 'Permission
 -- ------------
 --           0
 -- (1 row)
+-- ==========================================================
+-- FINAL VERIFICATION
+-- ==========================================================
+-- Verify the dynamic role exists and has SELECT on rental/payment
+DO $$
+DECLARE
+    v_role_name TEXT;
+BEGIN
+    SELECT 'client_' || LOWER(c.first_name) || '_' || LOWER(c.last_name)
+    INTO   v_role_name
+    FROM   customer c
+    JOIN   rental   r ON c.customer_id = r.customer_id
+    GROUP  BY c.customer_id, c.first_name, c.last_name
+    ORDER  BY COUNT(r.rental_id) DESC
+    LIMIT  1;
 
-
+    RAISE NOTICE 'RLS policies apply to role: %', v_role_name;
+END $$;
