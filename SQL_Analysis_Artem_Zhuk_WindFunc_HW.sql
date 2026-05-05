@@ -8,11 +8,12 @@
 
 
 -- =============================================================================
--- =============================================================================
 -- TASK 1
 -- Goal: Show top 5 customers per sales channel and their share of channel sales.
 --
 -- We aggregate sales by customer and channel in the first CTE.
+-- We group by cust_id because two different people can have the same name.
+-- This way each person is counted separately.
 -- Then we apply two window functions:
 --   - RANK() with PARTITION BY channel_desc ranks customers inside each channel
 --     by total sales. We use RANK() instead of ROW_NUMBER() because customers
@@ -33,9 +34,10 @@ WITH customer_channel_sales AS (
         cu.cust_first_name,
         SUM(s.amount_sold) AS amount_sold
     FROM sh.sales     s
-    JOIN sh.channels  ch ON s.channel_id = ch.channel_id
-    JOIN sh.customers cu ON s.cust_id    = cu.cust_id
+    INNER JOIN sh.channels  ch ON s.channel_id = ch.channel_id
+    INNER JOIN sh.customers cu ON s.cust_id    = cu.cust_id
     GROUP BY ch.channel_desc,
+             cu.cust_id,
              cu.cust_last_name,
              cu.cust_first_name
 ),
@@ -56,7 +58,6 @@ SELECT
     cust_first_name,
     ROUND(amount_sold, 2)                                              AS amount_sold,
     LTRIM(TO_CHAR((amount_sold / channel_total) * 100, 'FM990.00000'), '0') || ' %' AS sales_percentage
-    -- TO_CHAR((amount_sold / channel_total) * 100, 'FM990.00000') || ' %' AS sales_percentage
 FROM ranked
 WHERE rnk <= 5
 ORDER BY channel_desc,
@@ -94,10 +95,10 @@ WITH quarterly_sales AS (
             t.calendar_quarter_desc,
             ROUND(SUM(s.amount_sold), 2)
         FROM sh.sales s
-        JOIN sh.products  p  ON s.prod_id     = p.prod_id
-        JOIN sh.times     t  ON s.time_id     = t.time_id
-        JOIN sh.customers cu ON s.cust_id     = cu.cust_id
-        JOIN sh.countries co ON cu.country_id = co.country_id
+        INNER JOIN sh.products  p  ON s.prod_id     = p.prod_id
+        INNER JOIN sh.times     t  ON s.time_id     = t.time_id
+        INNER JOIN sh.customers cu ON s.cust_id     = cu.cust_id
+        INNER JOIN sh.countries co ON cu.country_id = co.country_id
         WHERE LOWER(p.prod_category)   = LOWER('Photo')
           AND LOWER(co.country_region) = LOWER('Asia')
           AND t.calendar_year          = 2000
@@ -121,7 +122,7 @@ SELECT
     ROUND(q4, 2) AS q4,
     ROUND(COALESCE(q1, 0) + COALESCE(q2, 0) + COALESCE(q3, 0) + COALESCE(q4, 0), 2) AS year_sum
 FROM quarterly_sales
-ORDER BY product_name ASC;
+ORDER BY year_sum DESC;
 
 
 -- =============================================================================
@@ -155,8 +156,8 @@ WITH ranked_per_channel_year AS (
         RANK() OVER (PARTITION BY ch.channel_desc, t.calendar_year
                      ORDER BY SUM(s.amount_sold) DESC) AS rnk
     FROM sh.sales    s
-    JOIN sh.channels ch ON s.channel_id = ch.channel_id
-    JOIN sh.times    t  ON s.time_id    = t.time_id
+    INNER JOIN sh.channels ch ON s.channel_id = ch.channel_id
+    INNER JOIN sh.times    t  ON s.time_id    = t.time_id
     WHERE t.calendar_year IN (1998, 1999, 2001)
     GROUP BY s.cust_id,
              ch.channel_desc,
@@ -176,10 +177,10 @@ SELECT
     cu.cust_first_name,
     ROUND(SUM(s.amount_sold), 2) AS amount_sold
 FROM sh.sales     s
-JOIN sh.channels  ch ON s.channel_id   = ch.channel_id
-JOIN sh.customers cu ON s.cust_id      = cu.cust_id
-JOIN sh.times     t  ON s.time_id      = t.time_id
-JOIN qualifying   q  ON s.cust_id      = q.cust_id
+INNER JOIN sh.channels  ch ON s.channel_id   = ch.channel_id
+INNER JOIN sh.customers cu ON s.cust_id      = cu.cust_id
+INNER JOIN sh.times     t  ON s.time_id      = t.time_id
+INNER JOIN qualifying   q  ON s.cust_id      = q.cust_id
                     AND ch.channel_desc = q.channel_desc
 WHERE t.calendar_year IN (1998, 1999, 2001)
 GROUP BY ch.channel_desc,
@@ -230,10 +231,10 @@ SELECT DISTINCT
         OVER (PARTITION BY t.calendar_month_desc, p.prod_category),
     'FM999,999')                                                                AS "Europe SALES"
 FROM sh.sales     s
-JOIN sh.products  p  ON s.prod_id      = p.prod_id
-JOIN sh.times     t  ON s.time_id      = t.time_id
-JOIN sh.customers cu ON s.cust_id      = cu.cust_id
-JOIN sh.countries co ON cu.country_id  = co.country_id
+INNER JOIN sh.products  p  ON s.prod_id      = p.prod_id
+INNER JOIN sh.times     t  ON s.time_id      = t.time_id
+INNER JOIN sh.customers cu ON s.cust_id      = cu.cust_id
+INNER JOIN sh.countries co ON cu.country_id  = co.country_id
 WHERE t.calendar_year          = 2000
   AND t.calendar_month_number  BETWEEN 1 AND 3
   AND LOWER(co.country_region) IN (LOWER('Europe'), LOWER('Americas'))
