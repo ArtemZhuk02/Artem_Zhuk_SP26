@@ -15,6 +15,10 @@
 --         We use INNER JOIN everywhere to be explicit about the join type.
 --         We use UPPER() on the region filter so the comparison works
 --         correctly no matter how the data is stored in the database.
+--         IMPORTANT: we include year 1998 in this step so that LAG()
+--         can find the previous year for 1999. Without 1998 in the data,
+--         the "% PREVIOUS PERIOD" column for 1999 would always be NULL.
+--         We filter out 1998 from the final SELECT in step 4.
 --
 -- Step 2: we calculate each channel's share of the region+year total.
 --         SUM() OVER (PARTITION BY country_region, calendar_year) gives
@@ -23,8 +27,6 @@
 -- Step 3: LAG() looks one row back within the same region and channel,
 --         ordered by year. This gives the previous year's share.
 --         The difference column shows how the share changed year over year.
---         Values for 1999 are NULL in the last two columns because there
---         is no earlier year to compare against. This is correct behavior.
 --
 -- Step 4: TO_CHAR formats the percentage values with a % sign,
 --         matching the sample report format (e.g. 63.64%).
@@ -43,7 +45,7 @@ WITH sales_base AS (
     INNER JOIN sh.channels  ch ON s.channel_id = ch.channel_id
     INNER JOIN sh.customers c  ON s.cust_id    = c.cust_id
     INNER JOIN sh.countries cu ON c.country_id = cu.country_id
-    WHERE t.calendar_year BETWEEN 1999 AND 2001
+    WHERE t.calendar_year BETWEEN 1998 AND 2001
       AND UPPER(cu.country_region) IN ('AMERICAS', 'ASIA', 'EUROPE')
     GROUP BY
         cu.country_region,
@@ -86,6 +88,7 @@ SELECT
         'FM990.00'
     ) || '%'                                                  AS "% DIFF"
 FROM shares
+WHERE calendar_year BETWEEN 1999 AND 2001
 ORDER BY
     country_region ASC,
     calendar_year  ASC,
@@ -103,56 +106,74 @@ ORDER BY
 --   starts from zero at the beginning of each new week.
 --   Frame: ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW.
 --
--- CENTERED_3_DAY_AVG uses ROWS BETWEEN 2 PRECEDING AND 2 FOLLOWING.
---   The task requires weekend days in the average for Monday and Friday:
---   - Monday: Saturday + Sunday + Monday + Tuesday.
---   - Friday: Thursday + Friday + Saturday + Sunday.
---   The data contains all 7 days of the week, including weekends.
---   So rows are ordered by date: ..., Sat, Sun, Mon, Tue, Wed, Thu, Fri, Sat, ...
---   With 2 PRECEDING, Monday looks back to Saturday (2 rows back).
---   With 2 FOLLOWING, Friday looks forward to Sunday (2 rows forward).
---   This frame satisfies the weekend inclusion requirement for both days.
---   SQL does not allow different frame sizes per row in one window call,
---   so 2 PRECEDING AND 2 FOLLOWING is the correct single-frame solution.
+-- CENTERED_3_DAY_AVG uses a CASE statement with three window functions.
+--   The task requires different frame sizes depending on the day:
+--   - Monday:          Sat + Sun + Mon + Tue  -> 2 PRECEDING AND 1 FOLLOWING
+--   - Friday:          Thu + Fri + Sat + Sun  -> 1 PRECEDING AND 2 FOLLOWING
+--   - All other days:  prev + current + next  -> 1 PRECEDING AND 1 FOLLOWING
+--   SQL does not allow a dynamic frame per row inside one OVER() clause,
+--   so we use CASE WHEN to pick the right pre-calculated value per day.
+--   We use UPPER() on day_name so the comparison works correctly
+--   no matter how the day name is stored in the database.
 --
 --   We do NOT use PARTITION BY here on purpose: the window must cross
---   week boundaries so that Monday of week 50 can include Sunday of week 49,
---   and Friday of week 49 can include Saturday. This matches the requirement:
---   "Ensure calculations are accurate for the beginning of week 49
---    and the end of week 51."
+--   week boundaries so that Monday of week 50 includes Sunday of week 49,
+--   and Friday of week 49 includes Saturday.
 -- =============================================================================
 
+WITH daily_sales AS (
+    SELECT
+        t.calendar_week_number,
+        s.time_id,
+        t.day_name,
+        SUM(s.amount_sold) AS sales
+    FROM sh.sales s
+    INNER JOIN sh.times t ON s.time_id = t.time_id
+    WHERE t.calendar_year        = 1999
+      AND t.calendar_week_number BETWEEN 49 AND 51
+    GROUP BY
+        t.calendar_week_number,
+        s.time_id,
+        t.day_name
+)
 SELECT
-    t.calendar_week_number,
-    s.time_id,
-    t.day_name,
-    SUM(s.amount_sold)                                        AS sales,
+    calendar_week_number,
+    time_id,
+    day_name,
+    sales,
 
-    SUM(SUM(s.amount_sold)) OVER (
-        PARTITION BY t.calendar_week_number
-        ORDER BY s.time_id ASC
+    SUM(sales) OVER (
+        PARTITION BY calendar_week_number
+        ORDER BY time_id ASC
         ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
     )                                                         AS "CUM_SUM",
 
+    -- Different frame per day, as required by the task.
+    -- Monday:     2 preceding (Sat, Sun) + current + 1 following (Tue)
+    -- Friday:     1 preceding (Thu) + current + 2 following (Sat, Sun)
+    -- Other days: standard 3-day centered average
     ROUND(
-        AVG(SUM(s.amount_sold)) OVER (
-            ORDER BY s.time_id ASC
-            ROWS BETWEEN 2 PRECEDING AND 2 FOLLOWING
-        ),
+        CASE
+            WHEN UPPER(day_name) = 'MONDAY'
+            THEN AVG(sales) OVER (
+                    ORDER BY time_id ASC
+                    ROWS BETWEEN 2 PRECEDING AND 1 FOLLOWING
+                 )
+            WHEN UPPER(day_name) = 'FRIDAY'
+            THEN AVG(sales) OVER (
+                    ORDER BY time_id ASC
+                    ROWS BETWEEN 1 PRECEDING AND 2 FOLLOWING
+                 )
+            ELSE AVG(sales) OVER (
+                    ORDER BY time_id ASC
+                    ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING
+                 )
+        END,
         2
     )                                                         AS "CENTERED_3_DAY_AVG"
 
-FROM sh.sales s
-INNER JOIN sh.times t ON s.time_id = t.time_id
-WHERE t.calendar_year        = 1999
-  AND t.calendar_week_number BETWEEN 49 AND 51
-GROUP BY
-    t.calendar_week_number,
-    s.time_id,
-    t.day_name
-ORDER BY
-    s.time_id ASC;
-
+FROM daily_sales
+ORDER BY time_id ASC;
 
 -- =============================================================================
 -- TASK 3
