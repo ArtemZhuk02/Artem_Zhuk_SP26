@@ -1,0 +1,101 @@
+"station_id","station_name","region_name","address","is_active","station_latitude","station_longitude","employee_count"
+1,FSN Station Kyiv Central,Kyiv,"Khreshchatyk St 1, Kyiv",1,50.471100,30.528900,4
+2,FSN Station Kyiv North,Kyiv,"Obolon Ave 44, Kyiv",1,50.453600,30.473900,4
+3,FSN Station Lviv Main,Lviv,"Svobody Ave 5, Lviv",1,49.825700,24.040700,5
+4,FSN Station Odesa Port,Odesa,"Derybasivska St 10, Odesa",1,46.451000,30.679300,5
+5,FSN Station Kharkiv East,Kharkiv,"Nauky Ave 20, Kharkiv",0,50.018000,36.246900,4
+6,FSN Station Dnipro West,Dnipro,"Gagarin Ave 3, Dnipro",1,48.471700,35.007700,5
+7,FSN Station Poltava South,Poltava,"European Sq 7, Poltava",1,49.577800,34.573400,3
+8,FSN Station Vinnytsia Main,Vinnytsia,"Soborna St 15, Vinnytsia",1,49.205100,28.435200,3
+9,FSN Station Ternopil North,Ternopil,"Ruska St 8, Ternopil",1,49.581500,25.622300,3
+10,FSN Station Lutsk Central,Lutsk,"Voly Ave 12, Lutsk",1,50.757700,25.297900,4
+11,FSN Station Uzhhorod West,Uzhhorod,"Sobranetska St 4, Uzhhorod",1,48.613800,22.320900,5
+12,FSN Station Zhytomyr East,Zhytomyr,"Kyivska St 20, Zhytomyr",1,50.230200,28.636700,3
+13,FSN Station Zaporizhzhia South,Zaporizhzhia,"Sobornyi Ave 50, Zaporizhzhia",1,47.870300,35.178100,5
+14,FSN Station Sumy Main,Sumy,"Kharkivska St 3, Sumy",1,50.921700,34.781600,3
+15,FSN Station Cherkasy Center,Cherkasy,"Shevchenka Blvd 100, Cherkasy",1,49.440900,32.103800,4
+16,FSN Station Chernihiv North,Chernihiv,"Myru Ave 35, Chernihiv",1,51.477200,31.278300,3
+17,FSN Station Chernivtsi Main,Chernivtsi,"Holovna St 40, Chernivtsi",1,48.327100,25.985300,3
+18,FSN Station Ivano-Frankivsk Central,Ivano-Frankivsk,"Independent St 18, Ivano-Frankivsk",1,48.940100,24.705600,3
+19,FSN Station Kropyvnytskyi South,Kropyvnytskyi,"Velyka Perspektyvna St 5, Kropyvnytskyi",1,48.507900,32.317300,5
+20,FSN Station Mykolaiv Port,Mykolaiv,"Central Ave 22, Mykolaiv",1,46.957500,31.994600,3
+21,FSN Station Rivne Main,Rivne,"Soborna St 60, Rivne",1,50.584900,26.196600,3
+22,FSN Station Kyiv Industrial,Kyiv,"Sadova St 41, Kyiv",1,50.471100,30.528900,5
+23,FSN Station Kyiv East,Kyiv,"Soborna St 104, Kyiv",1,50.453600,30.473900,5
+24,FSN Station Kyiv Market,Kyiv,"Peremohy Ave 144, Kyiv",1,50.436100,30.534400,5
+25,FSN Station Kyiv Railway Station,Kyiv,"Soborna St 140, Kyiv",1,50.418600,30.479400,5
+26,FSN Station Lviv Industrial,Lviv,"Lesi Ukrainky St 27, Lviv",0,49.864200,24.046200,4
+27,FSN Station Lviv Market,Lviv,"Halytska St 1, Lviv",1,49.846700,23.991200,4
+28,FSN Station Lviv Central,Lviv,"Halytska St 18, Lviv",1,49.829200,24.051700,5
+29,FSN Station Lviv Airport,Lviv,"Mazepy St 153, Lviv",1,49.811700,23.996700,4
+30,FSN Station Lviv South,Lviv,"Mazepy St 137, Lviv",1,49.867700,24.057200,5
+31,FSN Station Odesa Ring Road,Odesa,"Peremohy Ave 70, Odesa",1,46.493000,30.695800,5
+32,FSN Station Odesa Main,Odesa,"Shevchenka St 126, Odesa",1,46.475500,30.756300,3
+33,FSN Station Odesa South,Odesa,"Nauky Ave 36, Odesa",1,46.458000,30.701300,5
+34,FSN Station Odesa Railway Station,Odesa,"Nauky Ave 70, Odesa",1,46.514000,30.761800,5
+35,FSN Station Odesa Highway,Odesa,"Lesi Ukrainky St 42, Odesa",1,46.496500,30.706800,5
+36,FSN Station Kharkiv Main,Kharkiv,"Kyivska St 118, Kharkiv",1,49.990000,36.274400,5
+37,FSN Station Kharkiv Railway Station,Kharkiv,"Lesi Ukrainky St 24, Kharkiv",0,49.972500,36.219400,4
+38,FSN Station Kharkiv North,Kharkiv,"Peremohy Ave 46, Kharkiv",0,50.028500,36.279900,4
+39,FSN Station Kharkiv Airport,Kharkiv,"Zavodska St 98, Kharkiv",1,50.011000,36.224900,5
+40,FSN Station Kharkiv Central,Kharkiv,"Independence Ave 76, Kharkiv",1,49.993500,36.285400,4
+41,FSN Station Dnipro Railway Station,Dnipro,"Stusa St 157, Dnipro",1,48.447200,35.046200,4
+42,FSN Station Dnipro Market,Dnipro,"Nauky Ave 141, Dnipro",1,48.429700,34.991200,4
+43,FSN Station Dnipro Airport,Dnipro,"Franka St 130, Dnipro",1,48.485700,35.051700,5
+44,FSN Station Dnipro Central,Dnipro,"Lesi Ukrainky St 20, Dnipro",1,48.468200,34.996700,3
+45,FSN Station Dnipro Bypass,Dnipro,"Stusa St 51, Dnipro",1,48.450700,35.057200,3
+46,FSN Station Poltava Main,Poltava,"Sadova St 32, Poltava",1,49.556800,34.507400,4
+47,FSN Station Poltava Airport,Poltava,"Shevchenka St 22, Poltava",1,49.612800,34.567900,5
+48,FSN Station Poltava East,Poltava,"Heroiv Ukrainy Ave 149, Poltava",0,49.595300,34.512900,3
+49,FSN Station Poltava Bypass,Poltava,"Kyivska St 99, Poltava",1,49.577800,34.573400,5
+50,FSN Station Vinnytsia Railway Station,Vinnytsia,"Myru Ave 128, Vinnytsia",1,49.205100,28.435200,3
+51,FSN Station Vinnytsia North,Vinnytsia,"Industrialna St 54, Vinnytsia",1,49.261100,28.495700,3
+52,FSN Station Vinnytsia West,Vinnytsia,"Kyivska St 96, Vinnytsia",1,49.243600,28.440700,4
+53,FSN Station Vinnytsia Bypass,Vinnytsia,"Hrushevskoho St 73, Vinnytsia",1,49.226100,28.501200,5
+54,FSN Station Ternopil Bypass,Ternopil,"Vokzalna St 52, Ternopil",1,49.529000,25.572800,3
+55,FSN Station Ternopil South,Ternopil,"Zavodska St 89, Ternopil",1,49.585000,25.633300,4
+56,FSN Station Ternopil Central,Ternopil,"Myru Ave 127, Ternopil",1,49.567500,25.578300,3
+57,FSN Station Lutsk Bypass,Lutsk,"Shevchenka St 143, Lutsk",1,50.743700,25.369400,5
+58,FSN Station Lutsk Main,Lutsk,"Independence Ave 137, Lutsk",1,50.726200,25.314400,3
+59,FSN Station Lutsk Industrial,Lutsk,"Heroiv Ukrainy Ave 116, Lutsk",1,50.782200,25.374900,3
+60,FSN Station Uzhhorod South,Uzhhorod,"Stusa St 114, Uzhhorod",1,48.638300,22.282400,3
+61,FSN Station Uzhhorod Industrial,Uzhhorod,"Nauky Ave 112, Uzhhorod",1,48.620800,22.342900,3
+62,FSN Station Zhytomyr North,Zhytomyr,"Industrialna St 50, Zhytomyr",0,50.237200,28.658700,4
+63,FSN Station Zhytomyr Airport,Zhytomyr,"Hrushevskoho St 130, Zhytomyr",1,50.219700,28.603700,4
+64,FSN Station Zhytomyr Park,Zhytomyr,"Franka St 105, Zhytomyr",1,50.275700,28.664200,5
+65,FSN Station Zhytomyr Market,Zhytomyr,"Shevchenka St 93, Zhytomyr",1,50.258200,28.609200,3
+66,FSN Station Zaporizhzhia Industrial,Zaporizhzhia,"Sadova St 105, Zaporizhzhia",1,47.824800,35.150600,4
+67,FSN Station Zaporizhzhia Park,Zaporizhzhia,"Mazepy St 51, Zaporizhzhia",1,47.807300,35.095600,4
+68,FSN Station Zaporizhzhia Market,Zaporizhzhia,"Mazepy St 87, Zaporizhzhia",1,47.863300,35.156100,4
+69,FSN Station Zaporizhzhia Riverside,Zaporizhzhia,"Vokzalna St 13, Zaporizhzhia",1,47.845800,35.101100,5
+70,FSN Station Zaporizhzhia West,Zaporizhzhia,"Vokzalna St 1, Zaporizhzhia",1,47.828300,35.161600,5
+71,FSN Station Sumy Airport,Sumy,"Heroiv Ukrainy Ave 27, Sumy",1,50.879700,34.765100,5
+72,FSN Station Sumy Industrial,Sumy,"Franka St 119, Sumy",1,50.935700,34.825600,4
+73,FSN Station Sumy Bypass,Sumy,"Shevchenka St 40, Sumy",1,50.918200,34.770600,3
+74,FSN Station Sumy Riverside,Sumy,"Franka St 100, Sumy",1,50.900700,34.831100,5
+75,FSN Station Cherkasy Riverside,Cherkasy,"Vokzalna St 128, Cherkasy",1,49.419900,32.037800,4
+76,FSN Station Cherkasy Bypass,Cherkasy,"Independence Ave 9, Cherkasy",1,49.475900,32.098300,4
+77,FSN Station Cherkasy West,Cherkasy,"Soborna St 53, Cherkasy",1,49.458400,32.043300,5
+78,FSN Station Cherkasy Ring Road,Cherkasy,"Soborna St 125, Cherkasy",1,49.440900,32.103800,5
+79,FSN Station Chernihiv Park,Chernihiv,"Stusa St 158, Chernihiv",1,51.477200,31.278300,4
+80,FSN Station Chernihiv East,Chernihiv,"Soborna St 22, Chernihiv",1,51.533200,31.338800,3
+81,FSN Station Chernihiv Ring Road,Chernihiv,"Nauky Ave 138, Chernihiv",1,51.515700,31.283800,3
+82,FSN Station Chernihiv Railway Station,Chernihiv,"Sadova St 111, Chernihiv",1,51.498200,31.344300,5
+83,FSN Station Chernivtsi Railway Station,Chernivtsi,"Halytska St 112, Chernivtsi",1,48.274600,25.935800,3
+84,FSN Station Chernivtsi Ring Road,Chernivtsi,"Industrialna St 17, Chernivtsi",1,48.257100,25.880800,4
+85,FSN Station Chernivtsi Highway,Chernivtsi,"Shevchenka St 75, Chernivtsi",1,48.313100,25.941300,3
+86,FSN Station Ivano-Frankivsk West,Ivano-Frankivsk,"Mazepy St 64, Ivano-Frankivsk",1,48.926100,24.661600,3
+87,FSN Station Ivano-Frankivsk Railway Station,Ivano-Frankivsk,"Nauky Ave 94, Ivano-Frankivsk",1,48.908600,24.722100,4
+88,FSN Station Ivano-Frankivsk Riverside,Ivano-Frankivsk,"Nauky Ave 39, Ivano-Frankivsk",1,48.891100,24.667100,4
+89,FSN Station Ivano-Frankivsk Highway,Ivano-Frankivsk,"Hrushevskoho St 5, Ivano-Frankivsk",1,48.947100,24.727600,3
+90,FSN Station Kropyvnytskyi Park,Kropyvnytskyi,"Zavodska St 41, Kropyvnytskyi",1,48.514900,32.223800,5
+91,FSN Station Kropyvnytskyi Ring Road,Kropyvnytskyi,"Soborna St 80, Kropyvnytskyi",1,48.497400,32.284300,3
+92,FSN Station Kropyvnytskyi West,Kropyvnytskyi,"Peremohy Ave 30, Kropyvnytskyi",1,48.479900,32.229300,5
+93,FSN Station Mykolaiv Central,Mykolaiv,"Peremohy Ave 55, Mykolaiv",1,47.003000,32.022100,5
+94,FSN Station Mykolaiv Industrial,Mykolaiv,"Halytska St 136, Mykolaiv",1,46.985500,31.967100,4
+95,FSN Station Mykolaiv Railway Station,Mykolaiv,"Sadova St 147, Mykolaiv",1,46.968000,32.027600,3
+96,FSN Station Mykolaiv North,Mykolaiv,"Myru Ave 111, Mykolaiv",1,46.950500,31.972600,4
+97,FSN Station Rivne Railway Station,Rivne,"Sadova St 118, Rivne",1,50.651400,26.290100,4
+98,FSN Station Rivne South,Rivne,"Independence Ave 116, Rivne",1,50.633900,26.235100,3
+99,FSN Station Rivne Central,Rivne,"Sadova St 116, Rivne",1,50.616400,26.295600,3
+100,FSN Station Rivne Industrial,Rivne,"Mazepy St 5, Rivne",1,50.598900,26.240600,4
