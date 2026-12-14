@@ -2,6 +2,8 @@
 
 This is my end-to-end data project where I built a PostgreSQL database from scratch and created a 4-page Power BI dashboard on top of it. The project models a network of fuel stations operating across different regions of Ukraine.
 
+> **Video Walkthrough:** [Watch the full project & 4-page Power BI dashboard demo on YouTube](https://www.youtube.com/watch?v=M3A7xzu9Sps)
+
 ## Project Goals
 The main idea was to design a clean, reliable database and answer real business questions:
 * Which stations and regions generate the most revenue and sell the highest volume of fuel?
@@ -17,8 +19,6 @@ The main idea was to design a clean, reliable database and answer real business 
 
 ## Database Architecture
 I designed the database in three steps: Conceptual -> Logical (3NF) -> Physical (PostgreSQL). 
-
-![Database Schema](docs/SQL_Artem_Zhuk_Finaltask_FuelStationNetwork_schema.png)
 
 ### Key Technical Features:
 * **Data Integrity:** Added 15 `CHECK` constraints to block bad data (for example, negative prices, closing time earlier than opening time, or unrealistic fuel amounts).
